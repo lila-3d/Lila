@@ -12,6 +12,7 @@
 #include "scene/NodeBounds.h"
 #include "scene/Rig.h"
 #include "scene/RigUtil.h"
+#include "scene/Transform.h"
 #include "scene/TransformOps.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -32,6 +33,14 @@ std::vector<NodeId> topLevel(Graph& g, const std::vector<std::string>& names, co
     for (const std::string& n : names)
         ids.push_back(nodeNamed(n, cmd).id());
     return xformops::topLevel(g, ids);
+}
+
+/** Makes the object visible along with its hidden ancestors, when a hidden parent would still hide it. */
+void showWithAncestors(Graph& g, NodeId id)
+{
+    for (NodeId p = id; p != kNoNode; p = inheritVisibility() ? g.parent(p) : kNoNode)
+        if (Node* n = g.node(p); n && n->type().isA("transform") && !n->as<bool>(Transform::kVisibility))
+            g.setValue({p, Transform::kVisibility, -1}, true);
 }
 
 /** Bounds of the node and everything under it, in the node's object space. */
@@ -317,7 +326,7 @@ void registerObjectCommands()
             for (NodeId id : lastHidden.ids)
                 if (Node* n = g.node(id); n && n->type().isA("transform"))
                 {
-                    g.setValue({id, Transform::kVisibility, -1}, true);
+                    showWithAncestors(g, id);
                     out.push_back(n->path());
                 }
             return out;
@@ -338,14 +347,16 @@ void registerObjectCommands()
                 if (Node& n = nodeNamed(name, "toggleVisibility"); n.type().isA("transform"))
                 {
                     ids.push_back(n.id());
-                    shown += n.as<bool>(Transform::kVisibility) ? 1 : 0;
+                    shown += effectivelyVisible(g, n.id()) ? 1 : 0;
                 }
             if (ids.empty())
                 return nullptr;
             const bool show = shown * 2 < ids.size();
             for (NodeId id : ids)
-                if (g.node(id)->as<bool>(Transform::kVisibility) != show)
-                    g.setValue({id, Transform::kVisibility, -1}, show);
+                if (show)
+                    showWithAncestors(g, id);
+                else if (g.node(id)->as<bool>(Transform::kVisibility))
+                    g.setValue({id, Transform::kVisibility, -1}, false);
             if (!show)
                 lastHidden = {&g, ids};
             return show;
@@ -354,7 +365,7 @@ void registerObjectCommands()
 
     ops::registerCommand({
         .name = "show",
-        .doc = "Show objects. all=True shows every hidden object.",
+        .doc = "Show objects and any hidden ancestors. all=True shows every hidden object.",
         .positionalDoc = "objects",
         .flags = {{"all", "", T::Bool, false, "Show everything."}},
         .run = [](const Args& a) -> json {
@@ -369,7 +380,7 @@ void registerObjectCommands()
             }
             for (const std::string& name : a.objects())
                 if (Node& n = nodeNamed(name, "show"); n.type().isA("transform"))
-                    g.setValue({n.id(), Transform::kVisibility, -1}, true);
+                    showWithAncestors(g, n.id());
             return nullptr;
         },
     });
