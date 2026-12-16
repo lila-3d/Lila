@@ -8,6 +8,7 @@
 #include "ui/AdjustLastOp.h"
 #include "ui/AttrView.h"
 #include "ui/ChoiceTips.h"
+#include "ui/DocsUi.h"
 #include "ui/Controls.h"
 #include "ui/DockSidebar.h"
 #include "ui/OptionBox.h"
@@ -50,6 +51,16 @@ QWidget* skinGroup(const std::vector<QToolButton*>& buttons, const std::vector<s
         items.push_back(controls::overflow(more, parent));
     return controls::grid(items, kToolkitColumns, parent);
 }
+/** Puts a docs button at the right of a section header. It takes its own clicks, so it doesn't fold the section. */
+void addDocsButton(QToolButton* header, const char* page)
+{
+    if (!header || !page)
+        return;
+    auto* row = new QHBoxLayout(header);
+    row->setContentsMargins(0, 0, 2, 0);
+    row->addStretch(1);
+    row->addWidget(docs::helpButton(page, header));
+}
 } // namespace
 
 SkinToolkit::SkinToolkit(QWidget* parent) : QWidget(parent)
@@ -68,8 +79,10 @@ SkinToolkit::SkinToolkit(QWidget* parent) : QWidget(parent)
     scroll->setWidget(body);
     controls::fitScrollWidth(scroll);
 
-    auto add = [&](const char* title, QWidget* content, bool open = true) {
-        root->addWidget(collapsibleSection(title, content, body, kSkinCollapsedPref, open));
+    auto add = [&](const char* title, QWidget* content, const char* docsPage, bool open = true) {
+        QToolButton* header = nullptr;
+        root->addWidget(collapsibleSection(title, content, body, kSkinCollapsedPref, open, &header));
+        addDocsButton(header, docsPage);
     };
 
     mInfo = new QLabel(body);
@@ -91,39 +104,47 @@ SkinToolkit::SkinToolkit(QWidget* parent) : QWidget(parent)
     mMethod->setToolTip(QString::fromStdString(methodDef.doc));
     connect(mMethod, &QComboBox::activated, this, [this](int i) { setMethod(i); });
     methodLayout->addWidget(mMethod, 1);
+    methodLayout->addWidget(docs::helpButton("skinning", mMethodRow));
     root->addWidget(mMethodRow);
 
     // The weight paint tool's palette, shown only while it is active.
     mPaintHost = new QWidget(body);
     auto* paintLayout = new QVBoxLayout(mPaintHost);
     paintLayout->setContentsMargins(0, 0, 0, 0);
-    mPaintSection = collapsibleSection("Paint", mPaintHost, body, kSkinCollapsedPref);
+    QToolButton* paintHeader = nullptr;
+    mPaintSection = collapsibleSection("Paint", mPaintHost, body, kSkinCollapsedPref, true, &paintHeader);
+    addDocsButton(paintHeader, "weight-painting");
     mPaintSection->hide();
     root->addWidget(mPaintSection);
 
     add("Skeleton", skinGroup({row("rig.jointTool", "Joint Tool", body), row("window.rigTemplatesPanel", "Templates", body),
                            row("rigTemplates.orient", "Match Axes", body), row("rigTemplates.rig", "Add IK", body)},
-                          {"rig.orientJoint", "rig.mirrorJoints", "rigTemplates.fromSkeleton"}, body));
+                          {"rig.orientJoint", "rig.mirrorJoints", "rigTemplates.fromSkeleton"}, body),
+        "rigging");
     add("Bind", skinGroup({row("rig.bindSkin", "Bind", body), row("rig.bindSkinHeatmap", "Heatmap Bind", body), row("rig.unbindSkin", "Unbind", body),
                        row("rig.goToBindPose", "Bind Pose", body), row("rig.editSkeleton", "Edit Skeleton", body)},
-                      {"deform.rigidBindToSkin"}, body));
+                      {"deform.rigidBindToSkin"}, body),
+        "rigging");
     add("Weights", skinGroup({row("rig.paintWeights", "Paint", body), row("rig.mirrorSkinWeights", "Mirror", body), row("rig.copySkinWeights", "Copy", body),
                           row("rig.relaxWeights", "Relax", body), row("rig.settleWeights", "Settle", body), row("rig.normalizeWeights", "Normalize", body),
                           row("rig.pruneWeights", "Prune", body)},
-                         {"rig.settleWeightsSimulate"}, body));
-    add("Automatic Weights", skinGroup({row("rig.selectAutomaticWeights", "Select", body), row("rig.acceptWeights", "Accept", body)}, {}, body));
+                         {"rig.settleWeightsSimulate"}, body),
+        "weight-painting");
+    add("Automatic Weights", skinGroup({row("rig.selectAutomaticWeights", "Select", body), row("rig.acceptWeights", "Accept", body)}, {}, body),
+        "weight-painting?id=troubleshooting");
     add("Weight Proxy",
         skinGroup({row("rig.createWeightProxy", "Create", body), row("rig.pushProxyWeights", "Push", body), row("rig.pullProxyWeights", "Pull", body)}, {}, body),
-        false);
+        "weight-painting?id=weight-proxy", false);
     add("Display", skinGroup({row("viewport.show.joint", "Joints", body), row("rig.xrayJoints", "X-Ray Joints", body),
                           row("rig.showIkLimits", "IK Limits", body), row("viewport.grayscaleWeights", "Grayscale", body)},
-                         {}, body));
+                         {}, body),
+        "weight-painting?id=options");
 
     auto* optionsBox = new QWidget(body);
     auto* optionsLayout = new QVBoxLayout(optionsBox);
     optionsLayout->setContentsMargins(0, 0, 0, 4);
     optionsLayout->addWidget(new LastOpEditor(optionsBox));
-    add("Tool Options", optionsBox, false);
+    add("Tool Options", optionsBox, nullptr, false);
     root->addStretch(1);
 
     mRefresh = new QTimer(this);
