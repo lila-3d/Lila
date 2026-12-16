@@ -29,6 +29,7 @@ lila_module(lila_geo Scene
     OpsGridFill.cpp
     OpsKnife.cpp
     OpsLoop.cpp
+    Pieces.cpp
     PlyIO.cpp
     PointWeld.cpp
     PrimitiveOrder.cpp

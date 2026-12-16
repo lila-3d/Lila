@@ -1,4 +1,5 @@
 #include "scene/Modifiers.h"
+#include "scene/Pieces.h"
 
 #include "ops/Command.h"
 #include "core/Log.h"
@@ -207,7 +208,8 @@ std::vector<NodeId> shownUnlikeExport(Graph& g, NodeId mesh)
 {
     std::vector<NodeId> out;
     for (NodeId id : stack(g, mesh))
-        if (const auto* mod = static_cast<const ModifierNode*>(g.node(id)); mod->as<bool>(mod->enabledAttr) != exportEnabled(*mod))
+        if (const auto* mod = static_cast<const ModifierNode*>(g.node(id));
+            !pieces::isPieces(*mod) && mod->as<bool>(mod->enabledAttr) != exportEnabled(*mod))
             out.push_back(id);
     return out;
 }
@@ -538,6 +540,12 @@ void registerStackCommands()
                 }
                 Node& mesh = meshNamed(name, "bakeModifierStack");
                 std::vector<NodeId> mods = stack(g, mesh.id());
+                // Pieces stays with its names and settings: the stack and the split bake into the base.
+                if (!mods.empty() && pieces::isPieces(*g.node(mods.back())))
+                {
+                    pieces::commit(g, mods.back());
+                    continue;
+                }
                 for (NodeId id : mods)
                     if (static_cast<ModifierNode*>(g.node(id))->editingInput())
                         throw CommandError("bakeModifierStack: " + g.node(id)->path() + " is editing its edges: apply or cancel that first");

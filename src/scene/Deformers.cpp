@@ -16,6 +16,7 @@
 #include "scene/Jiggle.h"
 #include "scene/MeshCache.h"
 #include "scene/MeshNodes.h"
+#include "scene/Pieces.h"
 #include "scene/Morphs.h"
 #include "scene/RigUtil.h"
 #include "scene/ShapeDeformers.h"
@@ -552,6 +553,8 @@ void insertDeformer(Graph& graph, NodeId mesh, DeformerNode& d, bool belowSkin)
 {
     PlugRef top{mesh, MeshNode::kInMesh, -1};
     PlugRef at = top;
+    if (auto src = graph.source(top); src && pieces::isPieces(*graph.node(src->node)))
+        at = {src->node, modifiers::asModifier(graph.node(src->node))->inAttr, -1};
     if (belowSkin)
         if (NodeId s = skin::find(graph, mesh); s != kNoNode)
             at = {s, SkinClusterNode::kInMesh, -1};

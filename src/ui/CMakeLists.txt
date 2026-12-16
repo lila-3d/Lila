@@ -54,6 +54,7 @@ lila_module(lila_ui UI
     SplatDisplay.cpp SplatDisplay.h
     OffsetsPanel.cpp OffsetsPanel.h
     SlotsUi.cpp SlotsUi.h
+    PiecesUi.cpp PiecesUi.h
     RenamePanel.cpp RenamePanel.h
     RetargetUi.cpp RetargetUi.h
     BatchRunPanel.cpp BatchRunPanel.h

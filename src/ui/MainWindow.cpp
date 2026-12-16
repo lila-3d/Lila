@@ -1,4 +1,5 @@
 #include "ui/ParticleUi.h"
+#include "ui/PiecesUi.h"
 #include "ui/SceneSettingsPanel.h"
 #include "ui/Apprentice.h"
 #include "ui/GuideDrawer.h"
@@ -174,6 +175,7 @@ void MainWindow::registerPanels()
     issues::registerUi();
     registerOffsetsPanel();
     registerSlotsUi();
+    registerPiecesUi();
     registerRetargetUi();
     registerNotesPanel();
     registerRenamePanel();

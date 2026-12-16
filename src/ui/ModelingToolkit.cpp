@@ -71,8 +71,12 @@ ModelingToolkit::ModelingToolkit(QWidget* parent) : QWidget(parent)
     if (actions::find("mesh.booleanUnion"))
         boolean = track(controls::splitRow("mesh.booleanUnion", {"mesh.booleanUnion", "mesh.booleanDifference", "mesh.booleanIntersection"}, "layers-subtract", body, "Boolean"),
                         "mesh.booleanUnion");
+    QToolButton* pieces = nullptr;
+    if (actions::find("mesh.splitPiecesTool"))
+        pieces = track(controls::splitRow("mesh.splitPiecesTool", {"mesh.splitPiecesTool", "mesh.splitPieces", "mesh.splitPlane", "mesh.assignSplitPlane", "mesh.combineAsPieces"}, "layers-subtract", body, "Pieces"),
+                       "mesh.splitPiecesTool");
     add("Mesh", modelingGroup({push("mesh.combine", "Combine", body), push("mesh.separate", "Separate", body), push("mesh.extract", "Extract", body),
-                               push("mesh.mirror", "Mirror", body), push("edit.array", "Array", body), push("mesh.subdivide", "Subdivide", body), boolean},
+                               push("mesh.mirror", "Mirror", body), push("edit.array", "Array", body), push("mesh.subdivide", "Subdivide", body), boolean, pieces},
                               {"edit.bakeArray", "mesh.triangulate", "mesh.quadrangulate", "mesh.transferAttributes", "mesh.repair", "mesh.relax", "mesh.bakeModifierStack"},
                               kModelingGroupColumns, body));
 

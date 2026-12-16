@@ -18,6 +18,7 @@
 #include "scene/Graph.h"
 #include "scene/Instancing.h"
 #include "scene/MeshNodes.h"
+#include "scene/Pieces.h"
 #include "scene/SplitRingsModifier.h"
 #include "scene/Transform.h"
 
@@ -637,6 +638,7 @@ void registerTypes()
     registerProxyNormalsModifier();
     registerOutlineModifier();
     registerBooleanModifier();
+    pieces::registerTypes();
 }
 
 void insert(Graph& g, Node& mod, NodeId mesh, PlugRef into)
@@ -646,6 +648,10 @@ void insert(Graph& g, Node& mod, NodeId mesh, PlugRef into)
         throw std::invalid_argument(mod.path() + " is not a modifier");
     if (auto hook = createHooks().find(mod.type().name); hook != createHooks().end())
         hook->second(g, mod, mesh);
+    // Pieces stays last: anything added on top goes under it.
+    if (into.node == mesh && !pieces::isPieces(mod))
+        if (auto src = g.source(into); src && pieces::isPieces(*g.node(src->node)))
+            into = {src->node, asModifier(g.node(src->node))->inAttr, -1};
     if (auto src = g.source(into))
     {
         g.disconnect(into);
@@ -690,6 +696,7 @@ void registerCommands()
     autoBevel::registerCommands();
     debevel::registerCommands();
     splitRingsModifier::registerCommands();
+    pieces::registerCommands();
     registerStackCommands();
     using T = ArgType;
     std::string kindList;
@@ -812,6 +819,11 @@ void registerCommands()
                 Node* n = g.find(name);
                 if (!n || !isModifier(*n))
                     throw CommandError("applyModifier: " + name + " is not a modifier");
+                if (pieces::isPieces(*n))
+                {
+                    pieces::commit(g, n->id());
+                    continue;
+                }
                 auto* mn = static_cast<ModifierNode*>(n);
                 g.evaluate();
                 MeshPtr baked = n->as<MeshPtr>(mn->outAttr);
@@ -880,7 +892,10 @@ void registerCommands()
             std::vector<NodeId> order = stack(g, top.node);
             auto it = std::find(order.begin(), order.end(), n->id());
             int from = int(it - order.begin());
-            int to = std::clamp(from + a.get<int>("by"), 0, int(order.size()) - 1);
+            if (pieces::isPieces(*n))
+                throw CommandError("moveModifier: Pieces stays last in the stack");
+            const bool piecesLast = pieces::isPieces(*g.node(order.back()));
+            int to = std::clamp(from + a.get<int>("by"), 0, int(order.size()) - (piecesLast ? 2 : 1));
             if (from == to)
                 return nullptr;
             order.erase(order.begin() + from);

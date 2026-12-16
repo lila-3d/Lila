@@ -204,6 +204,10 @@ struct ExportMorphs
         std::vector<int32_t> vertices; // FBX control point indices
         std::vector<glm::dvec3> deltas;
         double weight = 0.0; // current weight, 0 to 1
+        /** Its index in morphs::weights() of the morph it came from, which take sampling reads. */
+        size_t source = 0;
+        /** The one piece it is scoped to (morphTarget.piece), -1 for every piece. */
+        int piece = -1;
     };
     std::vector<Target> targets;
 };

@@ -40,6 +40,7 @@ lila_module(lila_scene Scene
     EditSkeleton.cpp
     ExtrudeModifier.cpp ExtrudeModifier.h
     SplitRingsModifier.cpp SplitRingsModifier.h
+    Pieces.cpp Pieces.h
     AutoPose.cpp AutoPose.h
     FullBodyIk.cpp FullBodyIk.h
     Grapple.cpp Grapple.h
