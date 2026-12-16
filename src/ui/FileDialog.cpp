@@ -327,6 +327,28 @@ public:
 };
 
 /** A drive's usage bar under its name. */
+/** Marks the folder row a drag would drop into. */
+class FdDropDelegate : public QStyledItemDelegate
+{
+public:
+    FdDropDelegate(QObject* parent, const QPersistentModelIndex* target) : QStyledItemDelegate(parent), target(target) {}
+    void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        QStyledItemDelegate::paint(p, option, index);
+        if (!target->isValid() || index.row() != target->row() || index.parent() != target->parent())
+            return;
+        QColor fill = themeColor("accent");
+        fill.setAlpha(70);
+        p->fillRect(option.rect, fill);
+        p->setPen(themeColor("accent"));
+        p->drawLine(option.rect.topLeft(), option.rect.topRight());
+        p->drawLine(option.rect.bottomLeft(), option.rect.bottomRight());
+    }
+
+private:
+    const QPersistentModelIndex* target;
+};
+
 class FdSidebarDelegate : public QStyledItemDelegate
 {
 public:
@@ -419,6 +441,8 @@ struct FileDialog::Impl
     bool switchToNative = false;
     /** A drag starts only from a left press on a selected item, in the folder the press was made in. */
     bool dragArmed = false;
+    /** The folder row under a drag in progress, drawn by FdDropDelegate. */
+    QPersistentModelIndex dropRow;
     QPoint dragFrom;
     QString dragDir;
     /** The last move made here: each item's new path and the folder it came from, for Undo. */
@@ -457,6 +481,7 @@ struct FileDialog::Impl
     void paste(const QString& into);
     void deleteSelection();
     bool handleDrag(QEvent* event);
+    void setDropRow(const QModelIndex& row);
     bool trackDrag(QEvent* event);
     void moveWithUndo(const QStringList& paths, const QString& into);
     void undoMove();
@@ -613,6 +638,7 @@ void FileDialog::Impl::build(const QString& caption)
     // Drags start from trackDrag, never from the view itself.
     if (fileOps::allowed(fileOps::kAllowMovePref))
         view->setDragDropMode(QAbstractItemView::DropOnly);
+    view->setItemDelegate(new FdDropDelegate(view, &dropRow));
     view->viewport()->installEventFilter(q);
     view->viewport()->setMouseTracking(true);
     tipTimer = new QTimer(q);
@@ -1479,8 +1505,21 @@ void FileDialog::Impl::deleteSelection()
     fail(error);
 }
 
+void FileDialog::Impl::setDropRow(const QModelIndex& row)
+{
+    if (QModelIndex(dropRow) == row)
+        return;
+    dropRow = row;
+    view->viewport()->update();
+}
+
 bool FileDialog::Impl::handleDrag(QEvent* event)
 {
+    if (event->type() == QEvent::DragLeave)
+    {
+        setDropRow({});
+        return true;
+    }
     auto* drop = static_cast<QDropEvent*>(event);
     const QMimeData* mime = drop->mimeData();
     if (!mime || !mime->hasUrls() || !fileOps::allowed(fileOps::kAllowMovePref))
@@ -1497,10 +1536,17 @@ bool FileDialog::Impl::handleDrag(QEvent* event)
     const bool pointless = into.isEmpty() || std::all_of(paths.begin(), paths.end(), [&](const QString& p) {
         return QFileInfo(p).absolutePath() == into || into == p || into.startsWith(p + '/');
     });
+    if (paths.isEmpty() || pointless || event->type() == QEvent::Drop)
+        setDropRow({});
     if (paths.isEmpty() || pointless)
     {
         drop->ignore();
         return true;
+    }
+    if (event->type() != QEvent::Drop)
+    {
+        const QModelIndex under = view->indexAt(drop->position().toPoint());
+        setDropRow(into == dir ? QModelIndex() : under.siblingAtColumn(0));
     }
     // Explorer's rule: a move on the same drive, a copy across drives; Ctrl copies, Shift moves.
     const Qt::KeyboardModifiers mods = QApplication::keyboardModifiers();
@@ -1954,7 +2000,8 @@ bool FileDialog::eventFilter(QObject* watched, QEvent* event)
         m->trackDrag(event))
         return true;
     if (m->view && watched == m->view->viewport() &&
-        (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove || event->type() == QEvent::Drop))
+        (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove || event->type() == QEvent::Drop ||
+         event->type() == QEvent::DragLeave))
         return m->handleDrag(event);
     if (event->type() != QEvent::KeyPress)
         return QDialog::eventFilter(watched, event);
