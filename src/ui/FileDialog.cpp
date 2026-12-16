@@ -698,7 +698,15 @@ void FileDialog::Impl::build(const QString& caption)
     name = new QLineEdit;
     nameRow->addWidget(name, 3);
     types = new QComboBox;
-    types->addItems(filters);
+    // A long pattern list ("All supported") would set the popup's width; it shows as a tooltip instead.
+    for (const QString& f : filters)
+    {
+        const qsizetype open = f.lastIndexOf(" (");
+        const bool shorten = f.size() > 60 && open > 0;
+        types->addItem(shorten ? f.left(open) : f, f);
+        if (shorten)
+            types->setItemData(types->count() - 1, f, Qt::ToolTipRole);
+    }
     types->setVisible(mode != Mode::Directory);
     // Filter strings like "All supported (...)" run to hundreds of characters; size by a fixed length instead.
     types->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -1210,7 +1218,7 @@ void FileDialog::Impl::applyTypeFilter()
 {
     if (mode == Mode::Directory || types->currentIndex() < 0)
         return;
-    QStringList patterns = fdPatterns(types->currentText());
+    QStringList patterns = fdPatterns(types->currentData().toString());
     if (patterns.contains("*") || patterns.contains("*.*"))
         patterns.clear();
     fs->setNameFilters(patterns);
@@ -1807,11 +1815,11 @@ QString FileDialog::currentDir() const { return m->dir; }
 void FileDialog::setFileName(const QString& name) { m->name->setText(name); }
 QString FileDialog::fileName() const { return m->name->text(); }
 void FileDialog::setNameFilter(const QString& text) { m->filter->setText(text); }
-QString FileDialog::selectedFilter() const { return m->types->currentText(); }
+QString FileDialog::selectedFilter() const { return m->types->currentData().toString(); }
 
 void FileDialog::selectFilter(const QString& filter)
 {
-    const int i = m->types->findText(filter);
+    const int i = m->types->findData(filter);
     if (i >= 0)
         m->types->setCurrentIndex(i);
 }
@@ -1913,7 +1921,7 @@ bool FileDialog::tryAccept()
     if (m->mode == Mode::SaveFile)
     {
         QString path = absolute(names[0]);
-        const QStringList patterns = fdPatterns(m->types->currentText());
+        const QStringList patterns = fdPatterns(m->types->currentData().toString());
         const bool matches = std::any_of(patterns.begin(), patterns.end(), [&](const QString& p) {
             return QDir::match(p, QFileInfo(path).fileName());
         });
