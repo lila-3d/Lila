@@ -1793,13 +1793,17 @@ bool FileDialog::tryAccept()
 
 bool FileDialog::eventFilter(QObject* watched, QEvent* event)
 {
-    if (event->type() == QEvent::MouseButtonPress)
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick ||
+        event->type() == QEvent::MouseButtonRelease)
     {
         const Qt::MouseButton button = static_cast<QMouseEvent*>(event)->button();
         auto* w = qobject_cast<QWidget*>(watched);
         if ((button == Qt::BackButton || button == Qt::ForwardButton) && w && w->window() == this)
         {
-            (button == Qt::BackButton ? m->back : m->forward)->click();
+            // A quick second press arrives as a double-click. Reaching the list, it would start a file drag
+            // whose Windows drag loop never ends, since it only waits on left, right or middle release.
+            if (event->type() != QEvent::MouseButtonRelease)
+                (button == Qt::BackButton ? m->back : m->forward)->click();
             return true;
         }
     }
