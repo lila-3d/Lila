@@ -128,14 +128,17 @@ double currentNumber(Graph& g, const scene::PlugRef& p)
     return 0.0;
 }
 
-/** An enum channel's choices: the node's spaces for its space channel, else the attr's names. */
+/** An enum channel's choices as shown: the node's spaces for its space channel, else the attr's names as labels. */
 std::vector<std::string> enumChoices(const Graph& g, scene::NodeId owner, int attrIndex)
 {
     if (attrIndex == scene::Transform::kSpace && scene::spaces::hasSpaces(g, owner))
         return scene::spaces::names(g, owner);
     const scene::Node* n = g.node(owner);
-    return n && attrIndex >= 0 && attrIndex < int(n->type().attrs.size()) ? n->type().attrs[size_t(attrIndex)].enumNames
-                                                                           : std::vector<std::string>();
+    std::vector<std::string> out;
+    if (n && attrIndex >= 0 && attrIndex < int(n->type().attrs.size()))
+        for (const std::string& e : n->type().attrs[size_t(attrIndex)].enumNames)
+            out.push_back(attrView::enumLabel(e).toStdString());
+    return out;
 }
 
 /** What each of enumChoices means; spaces have no docs. */
@@ -307,9 +310,10 @@ std::optional<json> parseValue(Graph& g, const std::string& plug, scene::PlugTyp
         const scene::PlugRef ref = g.plug(plug);
         const auto& names = ref.attr == scene::Transform::kSpace && scene::spaces::hasSpaces(g, ref.node) ? scene::spaces::names(g, ref.node)
                                                                                                      : g.attr(ref).enumNames;
-        auto it = std::find(names.begin(), names.end(), text.trimmed().toStdString());
-        if (it != names.end())
-            return json(int64_t(it - names.begin()));
+        const QString typed = text.trimmed();
+        for (size_t i = 0; i < names.size(); ++i)
+            if (typed == QString::fromStdString(names[i]) || typed.compare(attrView::enumLabel(names[i]), Qt::CaseInsensitive) == 0)
+                return json(int64_t(i));
         bool ok = false;
         int idx = text.toInt(&ok);
         return ok ? std::optional<json>(idx) : std::nullopt;
@@ -328,7 +332,10 @@ std::optional<json> parseValue(Graph& g, const std::string& plug, scene::PlugTyp
 QString defaultText(const scene::AttrDef& def, int component)
 {
     std::optional<json> v = valueReset::plugDefault(def, component);
-    return v ? QString::fromStdString(valueReset::describe(*v, def.enumNames)) : QString();
+    std::vector<std::string> labels;
+    for (const std::string& e : def.enumNames)
+        labels.push_back(attrView::enumLabel(e).toStdString());
+    return v ? QString::fromStdString(valueReset::describe(*v, labels)) : QString();
 }
 
 bool hasPlug(Graph& g, const std::string& plug)
@@ -1677,7 +1684,6 @@ void ChannelBox::refresh()
         }
         scene::NodeId owner = row.node ? row.node : lead;
         scene::PlugRef ref{owner, row.attrIndex, row.component, row.element};
-        const scene::AttrDef& def = g.node(owner)->type().attrs[row.attrIndex];
         scene::PlugValue v = g.value(scene::PlugRef{owner, row.attrIndex, -1, row.element});
         QString text;
         if (row.type == scene::PlugType::Bool)
@@ -1685,8 +1691,7 @@ void ChannelBox::refresh()
         else if (row.type == scene::PlugType::Enum)
         {
             int64_t idx = std::get<int64_t>(v);
-            const auto& names = row.attrIndex == scene::Transform::kSpace && scene::spaces::hasSpaces(g, owner) ? scene::spaces::names(g, owner)
-                                                                                                           : def.enumNames;
+            const std::vector<std::string> names = enumChoices(g, owner, row.attrIndex);
             text = idx >= 0 && idx < int64_t(names.size()) ? QString::fromStdString(names[size_t(idx)]) : QString::number(idx);
         }
         else

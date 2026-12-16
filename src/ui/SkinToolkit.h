@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+class QComboBox;
 class QLabel;
 class QTimer;
 class QToolButton;
@@ -37,8 +38,11 @@ protected:
 private:
     QToolButton* row(const std::string& id, const QString& label, QWidget* parent);
     void refreshState();
+    void setMethod(int method);
 
     QLabel* mInfo = nullptr;
+    QWidget* mMethodRow = nullptr;
+    QComboBox* mMethod = nullptr;
     QWidget* mPaintSection = nullptr;
     QWidget* mPaintHost = nullptr;
     QTimer* mRefresh = nullptr;

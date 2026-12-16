@@ -2107,7 +2107,7 @@ void registerSkinTypes()
          .doc = "Turn skinning off without unbinding."},
         {.name = "envelope", .type = PlugType::Float, .defaultValue = 1.0, .flags = AttrInput | AttrStorable | AttrKeyable,
          .doc = "Blend between the bind shape (0) and the skinned shape (1).", .minValue = 0.0, .maxValue = 1.0},
-        {.name = "skinningMethod", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable,
+        {.name = "skinningMethod", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable | AttrChannelBox,
          .enumNames = {"linear", "dualQuaternion", "centresOfRotation", "directDeltaMush"},
          .doc = "Unreal skins linearly. Dual quaternion keeps volume at twists. Centres of rotation keeps volume without dual "
  "quaternion bulges. Direct delta mush smooths like a delta mush in one pass. The last three export as linear "

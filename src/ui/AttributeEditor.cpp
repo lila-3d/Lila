@@ -775,21 +775,9 @@ QString aeUnitOf(const scene::AttrDef& def)
     return {};
 }
 
-/** An enum value as users read it: "boundingBoxCenter" as "Bounding Box Center", axis names upper case. */
 QString aeEnumLabel(const std::string& name)
 {
-    if (name.empty())
-        return {};
-    if (name.find_first_not_of("xyzXYZ") == std::string::npos)
-        return QString::fromStdString(name).toUpper();
-    bool acronym = name.find(' ') != std::string::npos;
-    for (size_t i = 1; i < name.size() && !acronym; ++i)
-        acronym = std::isupper(static_cast<unsigned char>(name[i])) && std::isupper(static_cast<unsigned char>(name[i - 1]));
-    if (!acronym)
-        return attrView::niceName(name);
-    QString out = QString::fromStdString(name);
-    out[0] = out[0].toUpper();
-    return out;
+    return attrView::enumLabel(name);
 }
 
 std::vector<std::string> aeEnumLabels(const scene::AttrDef& def)

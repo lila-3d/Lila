@@ -171,6 +171,22 @@ QString niceName(const std::string& name)
     return out;
 }
 
+QString enumLabel(const std::string& name)
+{
+    if (name.empty())
+        return {};
+    if (name.find_first_not_of("xyzXYZ") == std::string::npos)
+        return QString::fromStdString(name).toUpper();
+    bool acronym = name.find(' ') != std::string::npos;
+    for (size_t i = 1; i < name.size() && !acronym; ++i)
+        acronym = std::isupper(static_cast<unsigned char>(name[i])) && std::isupper(static_cast<unsigned char>(name[i - 1]));
+    if (!acronym)
+        return niceName(name);
+    QString out = QString::fromStdString(name);
+    out[0] = out[0].toUpper();
+    return out;
+}
+
 QString label(const scene::AttrDef& def, int component)
 {
     const bool child = component >= 0 && component < 3 && def.type == scene::PlugType::Vec3;

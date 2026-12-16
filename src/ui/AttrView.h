@@ -35,6 +35,8 @@ LILA_UI_API const char* nameModeName(NameMode m);
 LILA_UI_API QString label(const scene::AttrDef& def, int component = -1);
 /** "maxHealth" as "Max Health". */
 LILA_UI_API QString niceName(const std::string& name);
+/** An enum value as users read it: "boundingBoxCenter" as "Bounding Box Center", axis names upper case, acronyms kept. */
+LILA_UI_API QString enumLabel(const std::string& name);
 
 /** The object edits go to: the one set with setLead while it stays selected, else the last selected. */
 LILA_UI_API scene::NodeId lead();
