@@ -1908,8 +1908,9 @@ bool FileDialog::eventFilter(QObject* watched, QEvent* event)
         {
             // A quick second press arrives as a double-click. Reaching the list, it would start a file drag
             // whose Windows drag loop never ends, since it only waits on left, right or middle release.
+            // Queued: navigating rebuilds the breadcrumbs, which may include the widget being pressed.
             if (event->type() != QEvent::MouseButtonRelease)
-                (button == Qt::BackButton ? m->back : m->forward)->click();
+                QMetaObject::invokeMethod(button == Qt::BackButton ? m->back : m->forward, &QToolButton::click, Qt::QueuedConnection);
             return true;
         }
     }
