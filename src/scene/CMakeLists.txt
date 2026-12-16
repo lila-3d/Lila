@@ -64,6 +64,7 @@ lila_module(lila_scene Scene
     Ink.cpp Ink.h
     SkyAtmosphere.cpp SkyAtmosphere.h
     FloatPrecision.cpp FloatPrecision.h
+    ManifoldInput.cpp ManifoldInput.h
     ColorManagement.cpp ColorManagement.h
     LodGroup.cpp LodGroup.h
     MaterialInstances.cpp

@@ -3,6 +3,7 @@
 
 #include "core/PrefStore.h"
 #include "core/Profile.h"
+#include "geo/Manifold.h"
 #include "geo/Mesh.h"
 #include "scene/Anim.h"
 #include "scene/Components.h"
@@ -18,6 +19,7 @@
 #include "ui/LocateFlash.h"
 #include "ui/MeshCache.h"
 #include "ui/OptionBox.h"
+#include "ui/Theme.h"
 #include "ui/ViewportDisplay.h"
 #include "ui/ViewportTool.h"
 #include "ui/ViewportWidget.h"
@@ -36,9 +38,11 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <memory>
+#include <thread>
 
 namespace lila::ui::hud
 {
@@ -72,7 +76,7 @@ bool itemDefault(std::string_view item)
         return PrefStore::get().value<bool>("general", "/viewport/polyCount", true);
     if (item == "viewSwitcher")
         return viewportDisplay::viewSwitcherDefault();
-    return item == "cameraNames" || item == "viewAxis" || item == "viewCube" || item == "symmetry" || item == "softSelect";
+    return item == "cameraNames" || item == "viewAxis" || item == "viewCube" || item == "symmetry" || item == "softSelect" || item == "nonManifold";
 }
 
 /** Whether a part of the item being built is on, by part id. */
@@ -87,6 +91,8 @@ struct Row
     double gap = kColumnGap;
     /** Column names, drawn dim like the labels. */
     bool header = false;
+    /** Draws the whole row in this colour instead of the usual greys: a problem the readout reports. */
+    std::optional<glm::vec4> ink = {};
 };
 using Block = std::vector<Row>;
 
@@ -132,12 +138,12 @@ void drawBlock(OverlayPainter& p, const Block& b, const QRectF& at)
     double y = at.top() + kAscent;
     for (const Row& r : b)
     {
-        p.text(QPointF(at.left(), y), r.label, dim);
+        p.text(QPointF(at.left(), y), r.label, r.ink.value_or(dim));
         double x = at.left() + cols.label;
         for (size_t i = 0; i < r.values.size(); ++i)
         {
             x += cols.gap + cols.values[i];
-            p.text(QPointF(x, y), r.values[i], r.header ? dim : text, OverlayPainter::Right);
+            p.text(QPointF(x, y), r.values[i], r.ink.value_or(r.header ? dim : text), OverlayPainter::Right);
         }
         y += kLine;
     }
@@ -364,6 +370,96 @@ Block texelBlock(scene::Graph& g, const PartOn& on)
     return b;
 }
 
+/**
+ * Non-manifold edges and points on the selected meshes' base meshes, counted again only when a topology changes. Large
+ * meshes are counted on a worker thread, so a topology edit never stalls the frame; the readout waits for the count.
+ */
+class NonManifoldCache
+{
+public:
+    /** Sets pending while a count is still running. */
+    std::pair<uint64_t, uint64_t> get(scene::Graph& g, bool& pending)
+    {
+        std::map<scene::NodeId, Entry> kept;
+        uint64_t edges = 0, points = 0;
+        for (scene::Node* n : selectedMeshes(g))
+        {
+            // Counting must never read a paged-out mesh back in.
+            if (scene::paging::pagedOut(*n, scene::MeshNode::kOutMesh))
+                continue;
+            const scene::MeshPtr mesh = scene::modifiers::cage(g, n->id());
+            if (!mesh)
+                continue;
+            Entry e = mEntries.contains(n->id()) ? mEntries[n->id()] : Entry{};
+            // One count per mesh at a time: a topology that changes every frame waits for the running one.
+            const bool running = e.count && !e.count->done.load(std::memory_order_acquire);
+            if (!running && (!e.count || e.topology != mesh->topologyId()))
+                e = {mesh->topologyId(), start(mesh)};
+            kept[n->id()] = e;
+            if (!e.count->done.load(std::memory_order_acquire))
+            {
+                pending = true;
+                continue;
+            }
+            edges += e.count->edges;
+            points += e.count->points;
+        }
+        mEntries = std::move(kept);
+        return {edges, points};
+    }
+
+private:
+    struct Count
+    {
+        std::atomic<bool> done{false};
+        uint64_t edges = 0, points = 0;
+    };
+    struct Entry
+    {
+        uint64_t topology = 0;
+        std::shared_ptr<Count> count;
+    };
+
+    static std::shared_ptr<Count> start(const scene::MeshPtr& mesh)
+    {
+        auto c = std::make_shared<Count>();
+        auto work = [c, mesh] {
+            const geo::NonManifold bad = geo::findNonManifold(*mesh);
+            c->edges = bad.edges.size();
+            c->points = bad.touching;
+            c->done.store(true, std::memory_order_release);
+        };
+        if (mesh->numEdges() < 100000)
+            work();
+        else
+            std::thread(std::move(work)).detach();
+        return c;
+    }
+
+    std::map<scene::NodeId, Entry> mEntries;
+};
+
+/** Shown only while the selection has some, so a clean mesh adds nothing to the view. */
+Block nonManifoldBlock(scene::Graph& g, const PartOn& on, bool& pending)
+{
+    static NonManifoldCache cache;
+    const auto [edges, points] = cache.get(g, pending);
+    if (!edges && !points)
+        return {};
+    QStringList parts;
+    if (edges)
+        parts << count(edges) + (edges == 1 ? " edge" : " edges");
+    if (points)
+        parts << count(points) + (points == 1 ? " point" : " points");
+    Row row{"Non-Manifold:", {parts.join(", ")}};
+    if (on("red"))
+    {
+        const QColor c = themeColor("issueError");
+        row.ink = glm::vec4(c.redF(), c.greenF(), c.blueF(), kAlpha);
+    }
+    return {row};
+}
+
 Block objectBlock(scene::Graph& g, const Context& ctx, const PartOn& on)
 {
     const std::vector<scene::NodeId>& sel = g.selection();
@@ -544,6 +640,9 @@ const std::vector<Item>& items()
         {"selectionDetails", "Selection Details", "The selection mode and how much is selected.", {{"mode", "Select Mode"}, {"selected", "Selected"}}},
         {"texelDensity", "Texel Density", "Texel density of the selected mesh, or of its selected faces, for the HUD's texture size.",
          {{"density", "Texel Density"}, {"size", "Texture Size"}}},
+        {"nonManifold", "Non-Manifold", "Edges with three or more faces, and points where parts touch at a single vertex, on the selected meshes. "
+                                        "Shows only when there are some. Mesh > Select Mesh Issues selects them.",
+         {{"red", "Show in Red"}}},
         {"objectDetails", "Object Details", "Name, type, visibility, smoothness and camera distance of the lead selected object.",
          {{"name", "Object"}, {"type", "Type"}, {"visibility", "Visibility"}, {"distance", "Distance From Camera"}, {"smoothness", "Smoothness"},
           {"count", "Selected Objects"}}},
@@ -782,6 +881,8 @@ bool draw(OverlayPainter& p, const Context& ctx)
         topLeft.place(selectionBlock(g, ctx, parts("selectionDetails")));
     if (on("texelDensity"))
         topLeft.place(texelBlock(g, parts("texelDensity")));
+    if (on("nonManifold"))
+        topLeft.place(nonManifoldBlock(g, parts("nonManifold"), pending));
 
     // The top-right stack drops below the top-left one when the view is too narrow for both side by side.
     Block right;

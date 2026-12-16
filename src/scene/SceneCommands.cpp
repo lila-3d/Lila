@@ -45,6 +45,7 @@
 #include "scene/Ink.h"
 #include "scene/SkyAtmosphere.h"
 #include "scene/FloatPrecision.h"
+#include "scene/ManifoldInput.h"
 #include "scene/ColorManagement.h"
 #include "scene/Relocate.h"
 #include "scene/Georef.h"
@@ -290,6 +291,7 @@ void registerCommands()
     ink::registerCommands();
     skyAtmosphere::registerCommands();
     floatPrecision::registerCommands();
+    manifoldInput::registerCommands();
     colorManagement::registerCommands();
     spaces::registerCommands();
     anim::registerCommands();

@@ -18,6 +18,7 @@ lila_module(lila_geo Scene
     InkStrokes.cpp
     Intersect.cpp
     LoopTools.cpp
+    Manifold.cpp
     Mesh.cpp
     Normals.cpp
     ProxyNormals.cpp
