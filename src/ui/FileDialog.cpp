@@ -50,6 +50,11 @@
 #include <QToolTip>
 #include <QTreeView>
 #include <QTreeWidget>
+
+#ifdef _WIN32
+#include <windows.h>
+#pragma comment(lib, "user32.lib")
+#endif
 #include <QTreeWidgetItemIterator>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -412,6 +417,12 @@ struct FileDialog::Impl
     int files = 0;
     bool countsQueued = false;
     bool switchToNative = false;
+    /** A drag starts only from a left press on a selected item, in the folder the press was made in. */
+    bool dragArmed = false;
+    QPoint dragFrom;
+    QString dragDir;
+    /** The last move made here: each item's new path and the folder it came from, for Undo. */
+    QList<QPair<QString, QString>> lastMove;
 
     void build(const QString& caption);
     void buildSidebar();
@@ -446,6 +457,9 @@ struct FileDialog::Impl
     void paste(const QString& into);
     void deleteSelection();
     bool handleDrag(QEvent* event);
+    bool trackDrag(QEvent* event);
+    void moveWithUndo(const QStringList& paths, const QString& into);
+    void undoMove();
     void offerNative();
     void saveState();
     void restoreState();
@@ -596,8 +610,9 @@ void FileDialog::Impl::build(const QString& caption)
     view->sortByColumn(0, Qt::AscendingOrder);
     view->setEditTriggers(QAbstractItemView::EditKeyPressed);
     view->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    // Drags start from trackDrag, never from the view itself.
     if (fileOps::allowed(fileOps::kAllowMovePref))
-        view->setDragDropMode(QAbstractItemView::DragDrop);
+        view->setDragDropMode(QAbstractItemView::DropOnly);
     view->viewport()->installEventFilter(q);
     view->viewport()->setMouseTracking(true);
     tipTimer = new QTimer(q);
@@ -668,6 +683,8 @@ void FileDialog::Impl::build(const QString& caption)
 
     status = new QLabel;
     status->setStyleSheet(QString("color: %1;").arg(themeColor("statusError").name()));
+    status->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
+    QObject::connect(status, &QLabel::linkActivated, q, [this] { undoMove(); });
     status->hide();
     root->addWidget(status);
 
@@ -1128,6 +1145,7 @@ void FileDialog::Impl::show(const QString& raw, bool record)
     proxy->setRoot(d);
     view->setRootIndex(proxy->mapFromSource(fs->index(d)));
     view->clearSelection();
+    dragArmed = false;
     view->scrollToTop();
     revealChild = fdChildToward(d, from);
     revealCameFrom();
@@ -1260,8 +1278,7 @@ void FileDialog::Impl::commitPathEdit()
     }
     else
     {
-        status->setText("No folder at " + text);
-        status->show();
+        fail("No folder at " + text);
         return;
     }
     view->setFocus();
@@ -1357,7 +1374,8 @@ void FileDialog::Impl::setShowHidden(bool on)
 
 void FileDialog::Impl::fail(const QString& message)
 {
-    status->setText(message);
+    status->setStyleSheet(QString("color: %1;").arg(themeColor("statusError").name()));
+    status->setText(message.toHtmlEscaped());
     status->setVisible(!message.isEmpty());
 }
 
@@ -1412,11 +1430,12 @@ void FileDialog::Impl::paste(const QString& into)
     QString error;
     if (cut)
     {
-        fileOps::moveInto(paths, into, &error);
+        QApplication::restoreOverrideCursor();
         QApplication::clipboard()->clear();
+        moveWithUndo(paths, into);
+        return;
     }
-    else
-        fileOps::copyInto(paths, into, &error);
+    fileOps::copyInto(paths, into, &error);
     QApplication::restoreOverrideCursor();
     fail(error);
 }
@@ -1492,15 +1511,104 @@ bool FileDialog::Impl::handleDrag(QEvent* event)
     if (event->type() != QEvent::Drop)
         return true;
 
+    if (move)
+    {
+        moveWithUndo(paths, into);
+        return true;
+    }
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QString error;
-    if (move)
-        fileOps::moveInto(paths, into, &error);
-    else
-        fileOps::copyInto(paths, into, &error);
+    fileOps::copyInto(paths, into, &error);
     QApplication::restoreOverrideCursor();
     fail(error);
     return true;
+}
+
+/** True when the OS, not only Qt, holds the primary button down: a drag started without it never ends. */
+static bool fdPrimaryButtonDown()
+{
+#ifdef _WIN32
+    return GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000;
+#else
+    return QGuiApplication::mouseButtons() & Qt::LeftButton;
+#endif
+}
+
+bool FileDialog::Impl::trackDrag(QEvent* event)
+{
+    auto* mouse = static_cast<QMouseEvent*>(event);
+    switch (event->type())
+    {
+    case QEvent::MouseButtonPress:
+    {
+        const QModelIndex at = view->indexAt(mouse->position().toPoint());
+        dragArmed = mouse->button() == Qt::LeftButton && mouse->modifiers() == Qt::NoModifier && at.isValid() &&
+                    view->selectionModel()->isSelected(at);
+        dragFrom = mouse->position().toPoint();
+        dragDir = dir;
+        return false;
+    }
+    case QEvent::MouseMove:
+    {
+        if (!dragArmed)
+            return false;
+        if (mouse->buttons() != Qt::LeftButton || dragDir != dir || !fdPrimaryButtonDown())
+        {
+            dragArmed = false;
+            return false;
+        }
+        if ((mouse->position().toPoint() - dragFrom).manhattanLength() < QApplication::startDragDistance())
+            return true;
+        dragArmed = false;
+        const QStringList paths = selectedPaths();
+        if (paths.isEmpty())
+            return true;
+        auto* mime = new QMimeData;
+        QList<QUrl> urls;
+        for (const QString& p : paths)
+            urls << QUrl::fromLocalFile(p);
+        mime->setUrls(urls);
+        auto* drag = new QDrag(view);
+        drag->setMimeData(mime);
+        drag->exec(Qt::CopyAction | Qt::MoveAction, Qt::MoveAction);
+        return true;
+    }
+    default:
+        dragArmed = false;
+        return false;
+    }
+}
+
+void FileDialog::Impl::moveWithUndo(const QStringList& paths, const QString& into)
+{
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QString error;
+    const QStringList moved = fileOps::moveInto(paths, into, &error);
+    QApplication::restoreOverrideCursor();
+    if (!error.isEmpty() || moved.isEmpty())
+    {
+        fail(error);
+        return;
+    }
+    lastMove.clear();
+    for (const QString& to : moved)
+        for (const QString& from : paths)
+            if (QFileInfo(from).fileName() == QFileInfo(to).fileName())
+                lastMove.append({to, fdClean(QFileInfo(from).absolutePath())});
+    const QString what = moved.size() == 1 ? QFileInfo(moved[0]).fileName() : QString("%1 items").arg(moved.size());
+    status->setStyleSheet(QString("color: %1;").arg(themeColor("text").name()));
+    status->setText(QString("Moved %1 into %2. <a href=\"undo\">Undo</a>")
+                        .arg(what.toHtmlEscaped(), QFileInfo(into).fileName().toHtmlEscaped()));
+    status->show();
+}
+
+void FileDialog::Impl::undoMove()
+{
+    QString error;
+    for (const auto& [to, fromDir] : std::as_const(lastMove))
+        fileOps::moveInto({to}, fromDir, &error);
+    lastMove.clear();
+    fail(error);
 }
 
 void FileDialog::Impl::newFolder()
@@ -1513,8 +1621,7 @@ void FileDialog::Impl::newFolder()
     const QModelIndex created = fs->mkdir(fs->index(dir), folderName);
     if (!created.isValid())
     {
-        status->setText("Couldn't create a folder in " + QDir::toNativeSeparators(dir));
-        status->show();
+        fail("Couldn't create a folder in " + QDir::toNativeSeparators(dir));
         return;
     }
     filter->clear();
@@ -1702,8 +1809,7 @@ void FileDialog::pickItem(const QString& path, bool accept) { m->pickItem(fdClea
 bool FileDialog::tryAccept()
 {
     auto fail = [this](const QString& message) {
-        m->status->setText(message);
-        m->status->show();
+        m->fail(message);
         return false;
     };
     auto absolute = [this](QString n) {
@@ -1841,6 +1947,11 @@ bool FileDialog::eventFilter(QObject* watched, QEvent* event)
             break;
         }
     }
+    if (m->view && watched == m->view->viewport() &&
+        (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseMove ||
+         event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseButtonDblClick) &&
+        m->trackDrag(event))
+        return true;
     if (m->view && watched == m->view->viewport() &&
         (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove || event->type() == QEvent::Drop))
         return m->handleDrag(event);

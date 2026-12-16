@@ -16,6 +16,10 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QClipboard>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QTimer>
 #include <QToolButton>
@@ -409,4 +413,39 @@ TEST_CASE("file dialog: mouse back and forward buttons step through history")
     // A quick second press arrives as a double-click; the list must never see it.
     press(list->viewport(), Qt::ForwardButton, QEvent::MouseButtonDblClick);
     CHECK(dlg.currentDir() == fx.root + "/sub");
+}
+
+TEST_CASE("file dialog: a move made in the list can be undone, and the list never starts its own drag")
+{
+    Fixture fx;
+    FileDialog dlg(nullptr, FileDialog::Mode::OpenFile, "Open", fx.root, {});
+    dlg.resize(1000, 620);
+    dlg.show();
+    QApplication::processEvents();
+    QTreeView* list = nullptr;
+    for (QTreeView* v : dlg.findChildren<QTreeView*>())
+        if (!qobject_cast<QTreeWidget*>(v) && v->contextMenuPolicy() == Qt::CustomContextMenu)
+            list = v;
+    REQUIRE(list);
+    CHECK(!list->dragEnabled());
+
+    auto* mime = new QMimeData;
+    mime->setUrls({QUrl::fromLocalFile(fx.root + "/a.lila")});
+    mime->setData("application/x-lila-cut", "1");
+    QApplication::clipboard()->setMimeData(mime);
+    REQUIRE(dlg.navigate(fx.root + "/sub"));
+    QApplication::processEvents();
+    QKeyEvent paste(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
+    QApplication::sendEvent(list, &paste);
+    CHECK(QFileInfo::exists(fx.root + "/sub/a.lila"));
+    CHECK(!QFileInfo::exists(fx.root + "/a.lila"));
+
+    QLabel* undo = nullptr;
+    for (QLabel* l : dlg.findChildren<QLabel*>())
+        if (l->text().contains("href=\"undo\""))
+            undo = l;
+    REQUIRE(undo);
+    Q_EMIT undo->linkActivated("undo");
+    CHECK(QFileInfo::exists(fx.root + "/a.lila"));
+    CHECK(!QFileInfo::exists(fx.root + "/sub/a.lila"));
 }
