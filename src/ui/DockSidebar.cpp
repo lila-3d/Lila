@@ -965,8 +965,11 @@ bool DockSidebars::eventFilter(QObject* obj, QEvent* e)
                     QMenu menu;
                     const std::string page = d->property(kDocsPage).toString().toStdString();
                     menu.addAction(ui::icon("search"), "Find in Panel", d, [d] { panelFilter::open(d); });
-                    if (!page.empty())
-                        menu.addAction(ui::icon("help"), "Docs", [page] { docs::open(page); });
+                    for (const QString& one : QString::fromStdString(page).split(',', Qt::SkipEmptyParts))
+                    {
+                        const std::string p = one.trimmed().toStdString();
+                        menu.addAction(ui::icon("help"), QString::fromStdString(docs::pageTitle(p) + " Docs"), [p] { docs::open(p); });
+                    }
                     menu.addAction(ui::icon("minus"), "Collapse to the Side", this, [this, d] {
                         if (d)
                             collapseGroup(d);

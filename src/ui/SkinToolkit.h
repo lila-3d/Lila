@@ -16,6 +16,8 @@ namespace lila::ui
 {
 /** Dock object name for the Skin Toolkit. */
 inline constexpr const char* kSkinToolkitDock = "skinToolkit";
+/** The Skin Toolkit's docs pages, offered as a menu by its book buttons. */
+inline constexpr const char* kSkinDocs = "weight-painting,skinning,rigging";
 
 /**
  * The Skin Toolkit: skeleton building, binding, weight commands, automatic weights, the weight proxy and weight display,
