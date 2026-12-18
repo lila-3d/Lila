@@ -3,6 +3,7 @@
 #include "ui/FileDialog.h"
 #include "ui/MainWindowDetail.h"
 #include "core/Paths.h"
+#include "ops/CommandOptions.h"
 #include "ui/ViewportHeaderConfig.h"
 #include "ui/CameraBookmarks.h"
 #include "ui/DroneCamera.h"
@@ -126,6 +127,7 @@ void MainWindow::registerActions()
     actions::add({"file.exportSelection", "Export Selection...", "File", [this] { exportSelection(); }, nullptr,
                   "Writes the selected objects to an FBX or OBJ file, with their modifiers applied.",
                   "exportFbx(path, profile=\"ue5\")  # or exportObj(path)"});
+    optionBox::addCustom("file.exportSelection", [this] { exportSelectionOptions(); });
     actions::add({"file.exportWebViewer", "Export Web Viewer...", "File", [this] { exportWebViewer(); }, nullptr,
                   "Writes the selection (or the whole scene) to a folder with model.glb and an index.html that shows it "
                   "interactively, lit by the viewport's HDRI, for uploading to a portfolio site.",

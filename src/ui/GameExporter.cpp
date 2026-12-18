@@ -112,7 +112,7 @@ GameExporter::GameExporter(QWidget* parent) : QDialog(parent)
     addChoices(mFileType, {{"FBX", "fbx"}, {"OBJ", "obj"}});
     of->addRow("Type", mFileType);
     mProfile = new QComboBox(opts);
-    addChoices(mProfile, {{"Unreal 5 (Z up)", "ue5"}, {"Unreal 6 (Y up)", "ue6"}, {"Scene axes", "generic"}});
+    addChoices(mProfile, {{"Z up (Unreal 5)", "ue5"}, {"Y up (Unreal 6, Unity, Godot)", "ue6"}, {"Same as scene", "generic"}});
     of->addRow("Up axis", mProfile);
     mUnits = new QComboBox(opts);
     addChoices(mUnits, {{"Centimetres", "cm"}, {"Metres", "m"}, {"Millimetres", "mm"}, {"Inches", "in"}, {"Feet", "ft"}});

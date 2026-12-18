@@ -4,6 +4,7 @@
 #include "fbx/GameExport.h"
 
 #include "ops/Command.h"
+#include "ops/CommandOptions.h"
 #include "core/Log.h"
 #include "core/MainQueue.h"
 #include "core/Profile.h"
@@ -384,6 +385,14 @@ void registerCommands()
             return path;
         },
     });
+    {
+        ops::options::Override o;
+        o.order = {"profile", "units", "kind", "triangulate", "tangents", "smoothingGroups"};
+        o.choices["profile"] = {{"ue5", "Z up (Unreal 5)"}, {"ue6", "Y up (Unreal 6, Unity, Godot)"}, {"generic", "Same as scene"}};
+        o.choices["units"] = {{"cm", "Centimetres"}, {"m", "Metres"}, {"mm", "Millimetres"}, {"in", "Inches"}, {"ft", "Feet"}};
+        o.labels = {{"profile", "Up Axis"}};
+        ops::options::setOverride("exportFbx", std::move(o));
+    }
 
     ops::registerCommand({
         .name = "fixDuplicateJointNames",

@@ -40,6 +40,8 @@
 #include <QSet>
 #include <QSettings>
 #include <QSortFilterProxyModel>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStandardPaths>
@@ -78,6 +80,8 @@ constexpr int kFdRecentFilesMax = 15;
 
 /** The innermost fileDialog::ContextScope. */
 QString gFdScopeKey, gFdScopeNoun;
+/** The innermost fileDialog::OptionsScope's factory. */
+fileDialog::OptionsPanel gFdOptions;
 
 enum FdRole
 {
@@ -404,6 +408,10 @@ struct FileDialog::Impl
     /** The context sections on the right. */
     QTreeWidget* sidePanel = nullptr;
     FilePreview* preview = nullptr;
+    /** The chosen type's options (fileDialog::OptionsScope), the splitter's fourth pane. */
+    fileDialog::OptionsPanel makeOptions;
+    QScrollArea* optionsHost = nullptr;
+    QString optionsFilter;
     /** sidePanel over preview, the splitter's third pane. */
     QSplitter* rightPane = nullptr;
     QSplitter* splitter = nullptr;
@@ -461,6 +469,8 @@ struct FileDialog::Impl
     void show(const QString& d, bool record);
     void revealCameFrom();
     void applyTypeFilter();
+    void rebuildOptions();
+    void fitOptions();
     void queueCounts();
     void updateCounts();
     void syncNameFromSelection();
@@ -674,8 +684,18 @@ void FileDialog::Impl::build(const QString& caption)
     rightPane->addWidget(sidePanel);
     rightPane->addWidget(preview);
     splitter->addWidget(rightPane);
+    if (makeOptions)
+    {
+        optionsHost = new QScrollArea;
+        optionsHost->setWidgetResizable(true);
+        optionsHost->setFrameShape(QFrame::NoFrame);
+        optionsHost->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        optionsHost->setMinimumWidth(240);
+        optionsHost->hide();
+        splitter->addWidget(optionsHost);
+    }
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({200, 540, 260});
+    splitter->setSizes({200, 540, 260, 300});
     root->addWidget(splitter, 1);
 
     // Filter and counts.
@@ -941,6 +961,8 @@ void FileDialog::Impl::updateRightPane()
     sidePanel->setVisible(sections);
     preview->setVisible(previewing);
     rightPane->setVisible(sideButton->isChecked() && (sections || previewing));
+    if (optionsHost)
+        optionsHost->setVisible(optionsHost->widget() != nullptr);
 }
 
 void FileDialog::Impl::showTruncatedTip()
@@ -1223,6 +1245,21 @@ void FileDialog::Impl::applyTypeFilter()
         patterns.clear();
     fs->setNameFilters(patterns);
     queueCounts();
+    rebuildOptions();
+}
+
+void FileDialog::Impl::rebuildOptions()
+{
+    if (!optionsHost)
+        return;
+    const QString entry = types->currentData().toString();
+    if (entry == optionsFilter && optionsHost->widget())
+        return;
+    optionsFilter = entry;
+    delete optionsHost->takeWidget();
+    if (QWidget* made = makeOptions(entry, nullptr))
+        optionsHost->setWidget(made);
+    updateRightPane();
 }
 
 void FileDialog::Impl::queueCounts()
@@ -1711,6 +1748,14 @@ void FileDialog::Impl::saveState()
     state["side"] = sideButton->isChecked();
     if (rightPane->isVisible())
         state["sideWidth"] = splitter->sizes().value(2);
+    // The geometry is kept without the options column, which fitOptions adds back to the dialogs that have one.
+    const json old = PrefStore::get().value(kFdPrefs, kFdStatePref);
+    state["optionsWidth"] = old.is_object() ? old.value("optionsWidth", 300) : 300;
+    if (optionsHost && optionsHost->isVisible())
+    {
+        state["optionsWidth"] = splitter->sizes().value(3);
+        state["optionsShown"] = true;
+    }
     PrefStore::get().set(kFdPrefs, kFdStatePref, state);
 }
 
@@ -1730,10 +1775,30 @@ void FileDialog::Impl::restoreState()
     // A splitter state saved without a visible side panel leaves it at its minimum width.
     QList<int> sizes = splitter->sizes();
     const int sideWidth = state.value("sideWidth", 260);
-    if (sizes.size() == 3 && sizes[2] < sideWidth && sizes[1] > sideWidth)
+    if (sizes.size() >= 3 && sizes[2] < sideWidth && sizes[1] > sideWidth)
     {
         sizes[1] -= sideWidth - sizes[2];
         sizes[2] = sideWidth;
+        splitter->setSizes(sizes);
+    }
+    if (state.value("optionsShown", false))
+        q->resize(std::max(q->minimumWidth(), q->width() - state.value("optionsWidth", 300)), q->height());
+}
+
+void FileDialog::Impl::fitOptions()
+{
+    if (!optionsHost || !optionsHost->widget())
+        return;
+    // The options column widens the dialog rather than narrowing the file list.
+    const json state = PrefStore::get().value(kFdPrefs, kFdStatePref);
+    const int width = std::max(240, state.is_object() ? state.value("optionsWidth", 300) : 300);
+    const QRect avail = q->screen() ? q->screen()->availableGeometry() : QRect();
+    const int wanted = q->width() + width;
+    q->resize(avail.isValid() ? std::min(wanted, avail.width()) : wanted, q->height());
+    QList<int> sizes = splitter->sizes();
+    if (sizes.size() == 4)
+    {
+        sizes[3] = width;
         splitter->setSizes(sizes);
     }
 }
@@ -1756,9 +1821,11 @@ FileDialog::FileDialog(QWidget* parent, Mode mode, const QString& caption, const
     m->ctx.caption = caption;
     m->ctx.mode = mode;
     m->ctx.filter = filter;
+    m->makeOptions = mode == Mode::SaveFile ? gFdOptions : fileDialog::OptionsPanel();
     m->build(caption);
     m->restoreState();
     m->applyTypeFilter();
+    m->fitOptions();
 
     // `start` may be a folder, a file in one, or a bare file name for the last folder used.
     QString lastDir = QString::fromStdString(PrefStore::get().value<std::string>(kFdPrefs, kFdLastDirPref, ""));
@@ -2387,6 +2454,10 @@ ContextScope::~ContextScope()
     gFdScopeKey = mKey;
     gFdScopeNoun = mNoun;
 }
+
+OptionsScope::OptionsScope(OptionsPanel make) : mPrevious(std::move(gFdOptions)) { gFdOptions = std::move(make); }
+
+OptionsScope::~OptionsScope() { gFdOptions = std::move(mPrevious); }
 
 Registry<Section>& sections()
 {

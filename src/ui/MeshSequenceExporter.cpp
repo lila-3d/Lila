@@ -123,7 +123,7 @@ MeshSequenceExporter::MeshSequenceExporter(QWidget* parent) : QDialog(parent)
     mScale->setToolTip("Multiplies every length: 0.1 writes a tenth of the size.");
     gf->addRow("Global scale", mScale);
     mProfile = new QComboBox(geom);
-    addChoices(mProfile, {{"Unreal 5 (Z up)", "ue5"}, {"Unreal 6 (Y up)", "ue6"}, {"Scene axes", "generic"}});
+    addChoices(mProfile, {{"Z up (Unreal 5)", "ue5"}, {"Y up (Unreal 6, Unity, Godot)", "ue6"}, {"Same as scene", "generic"}});
     gf->addRow("Axes", mProfile);
     mSpace = new QComboBox(geom);
     addChoices(mSpace, {{"World", "world"}, {"Object", "object"}});
