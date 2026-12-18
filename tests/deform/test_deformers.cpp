@@ -315,7 +315,7 @@ TEST_CASE("morph targets export to FBX with weight curves and import back")
 
     std::string path = tempFile("morphs.fbx").string();
     run("exportFbx", {{"args", {path, mesh, "bone_a"}}, {"kind", "skeletal"}, {"start", 0}, {"end", 30}, {"profile", "generic"},
-                      {"triangulate", false}, {"tangents", false}});
+                      {"triangulate", "off"}, {"tangents", false}});
 
     ufbx_load_opts opts{};
     ufbx_error err{};

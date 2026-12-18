@@ -274,7 +274,10 @@ void registerCommands()
                   {"end", "et", T::Float, nullptr, "Last frame. The default is the playback end."},
                   {"take", "", T::String, "", "Take (AnimStack) name. The default is the active take's, else Take 001."},
                   {"takes", "", T::Any, nullptr, "Scene takes to write, one AnimStack each: 'all' or a list of names."},
-                  {"triangulate", "", T::Bool, true, "Write triangles exactly as the viewport splits faces."},
+                  {"triangulate", "", T::String, "off",
+                   "off writes the faces as they are, on writes triangles as the viewport splits them, auto does that only for meshes "
+                   "whose materials have a normal map, so Unreal shades the triangles the bake used.",
+                   {"off", "on", "auto"}},
                   {"tangents", "", T::Bool, true, "Write MikkTSpace tangents and binormals from uv0."},
                   {"worldSpace", "ws", T::Bool, false, "Bake world transforms into the meshes and flatten the hierarchy."},
                   {"atOrigin", "", T::Bool, false, "Drop the exported roots' own transforms, keeping their children relative."},
@@ -301,7 +304,8 @@ void registerCommands()
             std::string profile = a.get<std::string>("profile", "ue5");
             if (!parseProfile(profile, &opts.profile))
                 throw CommandError("exportFbx: unknown profile '" + profile + "' (ue5, ue6, unity or generic)");
-            opts.triangulate = a.get<bool>("triangulate", true);
+            if (!parseTriangulate(a.get<std::string>("triangulate", "off"), &opts.triangulate))
+                throw CommandError("exportFbx: triangulate must be off, on or auto");
             opts.tangents = a.get<bool>("tangents", true);
             opts.worldSpace = a.get<bool>("worldSpace", false);
             opts.atOrigin = a.get<bool>("atOrigin", false);

@@ -70,6 +70,18 @@ enum class AxisProfile
 LILA_SCENE_API bool parseProfile(std::string_view name, AxisProfile* out);
 LILA_SCENE_API const char* profileName(AxisProfile p);
 
+/** Which meshes go out as triangles. Auto: the meshes whose materials have a normal map, so Unreal shades the triangles the bake used. */
+enum class Triangulate
+{
+    Off,
+    On,
+    Auto,
+};
+
+/** "off", "on", "auto" (case-insensitive). False for anything else. */
+LILA_SCENE_API bool parseTriangulate(std::string_view name, Triangulate* out);
+LILA_SCENE_API const char* triangulateName(Triangulate t);
+
 /** Lila space to file space for a profile and scene up axis: a rotation (signed axis permutation). */
 LILA_SCENE_API glm::dmat3 profileBasis(AxisProfile p, math::UpAxis up);
 /**
@@ -122,7 +134,7 @@ struct ExportOptions
      */
     std::vector<std::string> takes;
     /** Triangles exactly as geo::triangulate makes them (the viewport's), so Unreal shades what Lila shows. */
-    bool triangulate = true;
+    Triangulate triangulate = Triangulate::Off;
     /** MikkTSpace tangents and binormals from uv0. */
     bool tangents = true;
     /** Bake world matrices into the meshes and write every node at the top level. */
@@ -232,6 +244,7 @@ struct ExportNode
     glm::dmat4 local{1.0}; // Lila space, relative to the parent
     scene::MeshPtr mesh;   // evaluated outMesh (a skinned mesh's bind shape in skeletal exports); null for an empty
     glm::dmat4 bake{1.0};  // applied to the mesh points (worldSpace)
+    bool normalMapped = false; // a material on the mesh has a normal map (Triangulate::Auto)
 
     scene::NodeId source = scene::kNoNode;
     bool joint = false;

@@ -123,7 +123,10 @@ std::vector<FlagDef> settingFlags()
          "none writes one file, perSet a file per set named after it, perMember a file per object named after it.", kSeparate},
         {"moveToOrigin", "mo", T::Bool, nullptr, "Drop the exported roots' own transforms so they are at the origin."},
         {"profile", "", T::String, nullptr, "FBX axes: ue5 (Z up), ue6 (Y up) or generic (the scene's own).", {"ue5", "ue6", "generic"}},
-        {"triangulate", "", T::Bool, nullptr, "Write triangles exactly as the viewport splits faces."},
+        {"triangulate", "", T::String, nullptr,
+         "off writes the faces as they are, on writes triangles as the viewport splits them, auto does that only for meshes whose "
+         "materials have a normal map.",
+         {"off", "on", "auto"}},
         {"smoothingGroups", "sg", T::Bool, nullptr, "Write edge smoothing (hard and soft edges)."},
         {"tangents", "", T::Bool, nullptr, "Write MikkTSpace tangents and binormals from uv0."},
         {"units", "u", T::String, nullptr, "File units: cm, m, mm, in or ft. Lengths are scaled to them.", kUnits},
@@ -183,7 +186,7 @@ json defaults()
         {"separate", "none"},
         {"moveToOrigin", false},
         {"profile", "ue5"},
-        {"triangulate", true},
+        {"triangulate", "off"},
         {"smoothingGroups", true},
         {"tangents", true},
         {"units", "cm"},
@@ -309,7 +312,9 @@ std::vector<fs::path> run(Graph& g, const json& settingsIn)
     if (!parseProfile(s.value("profile", std::string("ue5")), &opts.profile))
         throw std::invalid_argument("profile must be ue5, ue6 or generic");
     opts.kind = ExportKind::Static;
-    opts.triangulate = s.value("triangulate", true);
+    const json tri = s.value("triangulate", json("off"));
+    if (!parseTriangulate(tri.is_boolean() ? (tri.get<bool>() ? "on" : "off") : tri.get<std::string>(), &opts.triangulate))
+        throw std::invalid_argument("triangulate must be off, on or auto");
     opts.tangents = s.value("tangents", true);
     opts.smoothingGroups = s.value("smoothingGroups", true);
     opts.atOrigin = s.value("moveToOrigin", false);

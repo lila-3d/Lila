@@ -1571,7 +1571,7 @@ bool Writer::run(const std::vector<scene::NodeId>& roots)
     f.start = opts.start;
     f.end = opts.end;
     f.takes = opts.takes;
-    f.triangulate = false;
+    f.triangulate = fbx::Triangulate::Off;
     f.tangents = false;
     f.worldSpace = opts.worldSpace;
     f.atOrigin = opts.atOrigin;

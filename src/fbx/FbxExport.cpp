@@ -293,7 +293,7 @@ std::vector<int32_t> firstSeenIds(const std::vector<uint64_t>& keys, std::vector
     return ids;
 }
 
-Geometry buildGeometry(const geo::Mesh& m, const glm::dmat4& toFile, const ExportOptions& opts)
+Geometry buildGeometry(const geo::Mesh& m, const glm::dmat4& toFile, const ExportOptions& opts, bool triangulate)
 {
     LILA_ZONE();
 
@@ -322,14 +322,14 @@ Geometry buildGeometry(const geo::Mesh& m, const glm::dmat4& toFile, const Expor
 
     geo::Triangulation tris;
     const bool wantTangents = opts.tangents && m.cornerAttrs().get<glm::vec2>(geo::attr::uvName(0)).size() == m.cornerCapacity();
-    if (opts.triangulate || wantTangents)
+    if (triangulate || wantTangents)
         tris = geo::triangulate(m);
 
     // Polygons as runs of source corners.
     std::vector<Index> corners;
     std::vector<Index> polyFace;
     std::vector<uint32_t> polyStart;
-    if (opts.triangulate)
+    if (triangulate)
     {
         corners = tris.corners;
         polyFace = tris.faces;
@@ -1151,6 +1151,31 @@ const char* profileName(AxisProfile p)
     case AxisProfile::Generic: return "generic";
     }
     return "ue5";
+}
+
+bool parseTriangulate(std::string_view name, Triangulate* out)
+{
+    std::string n = toLower(name);
+    if (n == "off")
+        *out = Triangulate::Off;
+    else if (n == "on")
+        *out = Triangulate::On;
+    else if (n == "auto")
+        *out = Triangulate::Auto;
+    else
+        return false;
+    return true;
+}
+
+const char* triangulateName(Triangulate t)
+{
+    switch (t)
+    {
+    case Triangulate::Off: return "off";
+    case Triangulate::On: return "on";
+    case Triangulate::Auto: return "auto";
+    }
+    return "off";
 }
 
 glm::dmat3 profileBasis(AxisProfile p, math::UpAxis up)
@@ -2299,6 +2324,16 @@ void gatherMaterials(scene::Graph& graph, ExportScene& out)
         }
     }
 }
+
+void markNormalMapped(scene::Graph& graph, ExportScene& out)
+{
+    using namespace scene;
+    for (ExportNode& e : out.nodes)
+        if (e.mesh)
+            for (const std::string& slot : e.mesh->materialNames())
+                if (const Node* n = materials::find(graph, slot); n && !n->as<std::string>(material::kNormalMap).empty())
+                    e.normalMapped = true;
+}
 } // namespace
 
 namespace
@@ -2405,6 +2440,7 @@ ExportScene gatherExport(scene::Graph& graph, const std::vector<scene::NodeId>& 
             e.bindWorld = e.parent >= 0 ? out.nodes[size_t(e.parent)].bindWorld * e.local : e.local;
         if (opts.kind == ExportKind::Sequence && opts.animation)
             g.sampleTake();
+        markNormalMapped(graph, out);
         return out;
     }
     if (opts.worldSpace)
@@ -2428,6 +2464,7 @@ ExportScene gatherExport(scene::Graph& graph, const std::vector<scene::NodeId>& 
     g.buildCurves();
     if (opts.animation)
         g.sampleTake();
+    markNormalMapped(graph, out);
     return out;
 }
 
@@ -2671,7 +2708,8 @@ std::string encodeFbx(const ExportScene& sceneIn, const ExportOptions& opts)
                     geometry = k;
         if (geometry == sharedGeometry.size())
         {
-            Geometry g = buildGeometry(*n.mesh, basis * n.bake, opts);
+            const bool triangulate = opts.triangulate == Triangulate::On || (opts.triangulate == Triangulate::Auto && n.normalMapped);
+            Geometry g = buildGeometry(*n.mesh, basis * n.bake, opts, triangulate);
             int64_t id = nextId++;
             writeGeometry(objects, id, n.name, g);
             ++counts.geometries;
