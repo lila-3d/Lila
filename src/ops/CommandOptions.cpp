@@ -50,8 +50,10 @@ void registerBuiltinOverrides(std::map<std::string, Override, std::less<>>& m)
     remesh.ranges["middleSmoothing"] = {0.0, 1.0, 0.05, ""};
     remesh.enabledWhen["middleSmoothing"] = {"symmetry", {"x", "y", "z"}};
     remesh.choices["symmetry"] = {{"off", "Off"}, {"x", "X"}, {"y", "Y"}, {"z", "Z"}};
-    remesh.choices["method"] = {{"flow", "Flow"}, {"grid", "Grid (Flat Sheets)"}};
-    remesh.choiceDocs["method"] = {{"flow", "Quads follow the shape and loops run unbroken between a few poles. Use it for anything you deform, bake or edit by hand."},
+    remesh.choices["method"] = {{"auto", "Auto"}, {"flow", "Flow"}, {"patches", "Patches (Hard Surface)"}, {"grid", "Grid (Flat Sheets)"}};
+    remesh.choiceDocs["method"] = {{"auto", "Tries Flow and Patches on hard-surface meshes and uses the better one for each part. Anything else, or a mirrored result, gets Flow."},
+                                   {"flow", "Quads follow the shape and loops run unbroken between a few poles. Use it for anything you deform, bake or edit by hand."},
+                                   {"patches", "Splits a closed mesh along its creases and fills each patch with rows, for machines and props. It doesn't mirror or follow guides and poles."},
                                    {"grid", "A straight grid seen down the sheet's normal, for terrain tiles and panels. Closed shapes get Flow."}};
     for (const char* f : {"targetFaces", "countTolerance", "targetEdgeLength", "adaptivity", "jointDensity", "jointDensityReach", "edgesAround"})
         remesh.sections[f] = "Density";

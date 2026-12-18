@@ -2255,7 +2255,7 @@ thread_local bool tFlowOnly = false;
 /** The pass that tries patches first: they need no sharp tips cut off, their creases bound patches. */
 bool patchPass(const QuadRemeshOptions& opts)
 {
-    return !tFlowOnly && !std::getenv("LILA_QR_NO_PATCHES") && !(opts.symmetryAxis >= 0 && opts.symmetryAxis < 3);
+    return !tFlowOnly && opts.method != RemeshMethod::Flow && !std::getenv("LILA_QR_NO_PATCHES") && !(opts.symmetryAxis >= 0 && opts.symmetryAxis < 3);
 }
 
 void prepareWork(Work& w, const geo::Mesh& source, const QuadRemeshOptions& opts, Stopwatch& clock, bool keepCaps = true)
@@ -2295,6 +2295,7 @@ void prepareWork(Work& w, const geo::Mesh& source, const QuadRemeshOptions& opts
     // A part of a hard-surface assembly is modelled whatever its creases read as at this size (a washer's rims a
     // fraction of a quad apart): it takes Lila's own path.
     const bool plain = s.hard.empty() && opts.pinnedPoints.empty() && opts.featureGuides.empty() && !opts.poles && !tInPart &&
+                       !(opts.method == RemeshMethod::Patches && patchPass(opts)) &&
                        !std::getenv("LILA_QR_OWN");
     if (plain)
     {
@@ -2340,7 +2341,7 @@ void prepareWork(Work& w, const geo::Mesh& source, const QuadRemeshOptions& opts
         for (size_t e = 0; e < s.edges.size(); ++e)
             if (s.edgeFeature[e] && !s.edgeBoundary[e])
                 creasedHere += glm::distance(s.pos[s.edges[e][0]], s.pos[s.edges[e][1]]);
-        w.patchPrep = curvedHere <= organicCurved() && (curvedHere < kHardSurfaceCurved || creasedHere * w.h0 > kHardSurfaceCreased * s.totalArea());
+        w.patchPrep = opts.method == RemeshMethod::Patches || (curvedHere <= organicCurved() && (curvedHere < kHardSurfaceCurved || creasedHere * w.h0 > kHardSurfaceCreased * s.totalArea()));
     }
     const double shortestCrease = w.patchPrep ? 0.25 * w.h0 : 2.0 * w.h0;
     if (w.patchPrep)
@@ -2427,6 +2428,9 @@ void prepareWork(Work& w, const geo::Mesh& source, const QuadRemeshOptions& opts
     w.stockSizes = creased * w.h0 < (w.organic ? 0.002 : 0.02) * w.iso.totalArea() && !std::getenv("LILA_QR_OWN_SIZES");
     w.hardSurface = w.closed && !w.organic && (curved < kHardSurfaceCurved || creased * w.h0 > kHardSurfaceCreased * w.iso.totalArea()) &&
                     !std::getenv("LILA_QR_NO_HARD_SURFACE");
+    // Asked for by name, patches are laid on any closed shape.
+    if (opts.method == RemeshMethod::Patches && patchPass(opts) && w.closed)
+        w.hardSurface = true;
     if (std::getenv("LILA_STAGE_LOG"))
         std::fprintf(stderr, "creased %g of %g, stock sizes %d, hard surface %d\n", creased * w.h0, 0.02 * w.iso.totalArea(), int(w.stockSizes),
                      int(w.hardSurface));
@@ -5362,7 +5366,7 @@ QuadRemeshResult remeshParts(const std::vector<geo::Mesh>& parts, const QuadReme
     }
     std::vector<geo::Mesh> done;
     done.reserve(parts.size());
-    int pairsUsed = 0, failed = 0, flaws = 0;
+    int pairsUsed = 0, unpatched = 0, failed = 0, flaws = 0;
     std::string firstError;
     inPart = true;
     // The parts are independent: laid out side by side, in their own order afterwards. Each worker marks itself as
@@ -5468,6 +5472,7 @@ QuadRemeshResult remeshParts(const std::vector<geo::Mesh>& parts, const QuadReme
             continue;
         }
         pairsUsed += r.layout == "pairs";
+        unpatched += r.layout != "patches";
         flaws += r.defects;
         if (std::getenv("LILA_STAGE_LOG"))
             std::fprintf(stderr, "part %zu: %u source faces, %d asked, %u faces, layout %s, %d flaws\n", i, unsigned(parts[i].numFaces()), part.targetFaces,
@@ -5482,6 +5487,9 @@ QuadRemeshResult remeshParts(const std::vector<geo::Mesh>& parts, const QuadReme
     result.metrics = measureQuality(result.mesh, nullptr);
     result.layout = "parts";
     result.defects = flaws;
+    if (opts.method == RemeshMethod::Patches && unpatched > 0)
+        result.notes.push_back("patches couldn't be laid on " + std::to_string(unpatched) + " of " + std::to_string(parts.size()) +
+                               " parts, so those follow the flow");
     if (pairsUsed > 0)
         result.notes.push_back(std::to_string(pairsUsed) + " of " + std::to_string(parts.size()) +
                                " parts were laid out as paired quads: their flowing layout folded or tore");
@@ -5605,12 +5613,12 @@ QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions
         flowOnly = false;
         return flow;
     }
-    if (w.hardSurface && !w.symmetric && !flowOnly && !std::getenv("LILA_QR_NO_PATCHES"))
+    if (w.hardSurface && !w.symmetric && patchPass(opts))
     {
         // The flow layout to compare with is laid alongside the patches.
         QuadRemeshResult flow;
         tbb::task_group alongside;
-        const bool compare = !std::getenv("LILA_QR_ONLY_PATCHES") && !tDenserPass;
+        const bool compare = opts.method != RemeshMethod::Patches && !std::getenv("LILA_QR_ONLY_PATCHES") && !tDenserPass;
         if (compare)
         {
             const bool partOf = tInPart;
@@ -5749,6 +5757,14 @@ QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions
                 flow.notes.insert(flow.notes.begin(), result.notes.begin(), result.notes.end());
                 return flow;
             }
+        }
+        else if (!tDenserPass)
+        {
+            flowOnly = true;
+            flow = quadRemeshOnce(source, opts, keepCaps);
+            flowOnly = false;
+            flow.notes.insert(flow.notes.begin(), result.notes.begin(), result.notes.end());
+            return flow;
         }
     }
     QuadRemeshResult r = coverRemesh(w, opts, clock);
@@ -6006,7 +6022,7 @@ QuadRemeshResult cleanest(const geo::Mesh& source, const QuadRemeshOptions& opts
     asked = opts.targetFaces;
     auto many = [](const QuadRemeshResult& r) { return r.defects > std::max(8, int(r.mesh.numFaces() / 100)); };
     // Finer helps a flowing layout fold less at thin parts; patch layouts (one shape or an assembly's parts) don't fold there.
-    const bool patched = result.layout == "patches" || result.layout == "parts";
+    const bool patched = result.layout == "patches" || (result.layout == "parts" && opts.method != RemeshMethod::Flow);
     if (source.numFaces() == 0 || !opts.pinnedPoints.empty() || (result.ok() && (!many(result) || patched)))
         return result;
     QuadRemeshOptions finer = opts;
@@ -6256,7 +6272,7 @@ geo::Mesh denserOver(const geo::Mesh& source, const std::vector<uint8_t>& region
  */
 const geo::Mesh& fillCutFlat(const geo::Mesh& source, const QuadRemeshOptions& opts, QuadRemeshResult& result, int asked, geo::Mesh& denser)
 {
-    if (!result.ok() || !opts.pinnedPoints.empty() || opts.method != RemeshMethod::Flow || std::getenv("LILA_QR_NO_CUT_FLAT"))
+    if (!result.ok() || !opts.pinnedPoints.empty() || opts.method == RemeshMethod::Grid || std::getenv("LILA_QR_NO_CUT_FLAT"))
         return source;
     const geo::Triangulation tris = geo::triangulate(source);
     CutFlat flat = cutFlat(source, tris, result.mesh);
@@ -6307,15 +6323,36 @@ static QuadRemeshResult quadRemeshWithin(const geo::Mesh& source, const QuadReme
 {
     QuadRemeshResult result;
     QuadRemeshOptions laid = opts;
-    std::string gridNote;
+    std::string methodNote;
     if (opts.method == RemeshMethod::Grid)
     {
         result = gridRemesh(source, opts);
         if (result.ok())
             return result;
-        gridNote = "Grid takes an open sheet seen from one side (" + result.error + "), so this follows the flow instead";
+        methodNote = "Grid takes an open sheet seen from one side (" + result.error + "), so this follows the flow instead";
         result = {};
         laid.method = RemeshMethod::Flow;
+    }
+    // Patches follow the creases alone: what steers the flow (guides, poles, borders to meet) needs the flow layout.
+    const bool steered = !opts.pinnedPoints.empty() || !opts.guides.empty() || !opts.featureGuides.empty() || opts.poles;
+    if (laid.method == RemeshMethod::Auto && steered)
+        laid.method = RemeshMethod::Flow;
+    if (laid.method == RemeshMethod::Patches)
+    {
+        bool open = false;
+        for (Index e = 0; e < source.edgeCapacity() && !open; ++e)
+            open = source.edgeValid(e) && source.isBoundaryEdge(e);
+        const char* why = open ? "needs a closed mesh" : steered ? "can't follow guides or poles" : opts.symmetryAxis >= 0 && !opts.autoSymmetry ? "can't mirror" : nullptr;
+        if (why)
+        {
+            methodNote = std::string("Patches ") + why + ", so this follows the flow instead";
+            laid.method = RemeshMethod::Flow;
+        }
+        else
+        {
+            laid.autoSymmetry = false;
+            laid.symmetryAxis = -1;
+        }
     }
     std::string unmirrored;
     if (laid.autoSymmetry)
@@ -6329,8 +6366,8 @@ static QuadRemeshResult quadRemeshWithin(const geo::Mesh& source, const QuadReme
     geo::Mesh denser;
     const geo::Mesh& laidOn = fillCutFlat(source, laid, result, asked, denser);
     fitCount(laidOn, laid, result, asked);
-    if (!gridNote.empty() && result.ok())
-        result.notes.insert(result.notes.begin(), gridNote);
+    if (!methodNote.empty() && result.ok())
+        result.notes.insert(result.notes.begin(), methodNote);
     if (!unmirrored.empty() && result.ok())
         result.notes.insert(result.notes.begin(), unmirrored);
     result.symmetryAxis = laid.symmetryAxis;

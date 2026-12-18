@@ -297,8 +297,8 @@ const std::vector<RemeshPreset>& remeshPresets()
     return presets;
 }
 
-/** The flags quadRemesh and retopoPoles share; quadRemesh picks its symmetry unless told otherwise. */
-std::vector<FlagDef> remeshFlags(const char* symmetry = "off");
+/** The flags quadRemesh and retopoPoles share; quadRemesh picks its symmetry and method unless told otherwise. */
+std::vector<FlagDef> remeshFlags(const char* symmetry = "off", const char* method = "flow");
 
 /** The call with its preset's settings in place of the flags it left at their defaults. */
 Args withPreset(const Args& a, const char* cmd)
@@ -323,16 +323,17 @@ Args withPreset(const Args& a, const char* cmd)
     return out;
 }
 
-std::vector<FlagDef> remeshFlags(const char* symmetry)
+std::vector<FlagDef> remeshFlags(const char* symmetry, const char* method)
 {
     using T = ArgType;
     return {{"preset", "", T::String, "none",
              "Starting settings for what the mesh is for: gameCharacter, midPoly, hero, stylized, hardSurface, prop. Can also be the name of a preset "
              "saved from the option box. Flags set to other than their default win."},
-            {"method", "", T::String, "flow",
-             "With flow, quads follow the shape and loops run unbroken between a few poles. grid is a straight grid over an open sheet seen from one "
-             "side (terrain tiles, panels), flow otherwise.",
-             {"flow", "grid"}},
+            {"method", "", T::String, method,
+             "With flow, quads follow the shape and loops run unbroken between a few poles. patches splits a closed mesh along its creases and fills "
+             "each patch with rows, for hard surfaces. auto tries both on hard-surface meshes and uses the better one for each part, and uses flow "
+             "otherwise. grid is a straight grid over an open sheet seen from one side (terrain tiles, panels), flow otherwise.",
+             {"auto", "flow", "patches", "grid"}},
             {"targetFaces", "", T::Int, 3000, "Approximate face count.", {}, {}, 8.0},
             {"countTolerance", "", T::Float, 0.1, "Retry at a corrected size until the face count is within this fraction of targetFaces; 0 takes the first try.", {}, {}, 0.0, 1.0},
             {"timeout", "", T::Float, 0.0, "Seconds before giving up with an error saying how far it got, leaving the scene as it was; 0 waits until done or aborted.", {}, {}, 0.0},
@@ -380,9 +381,9 @@ QuadRemeshOptions remeshOptions(const Args& given, const Node& src, const char* 
     const Args a = withPreset(given, cmd);
     QuadRemeshOptions o;
     const std::string method = a.get<std::string>("method", "flow");
-    if (method != "flow" && method != "grid")
-        throw CommandError(std::string(cmd) + ": method must be flow or grid");
-    o.method = method == "grid" ? RemeshMethod::Grid : RemeshMethod::Flow;
+    if (method != "auto" && method != "flow" && method != "patches" && method != "grid")
+        throw CommandError(std::string(cmd) + ": method must be auto, flow, patches or grid");
+    o.method = method == "grid" ? RemeshMethod::Grid : method == "patches" ? RemeshMethod::Patches : method == "auto" ? RemeshMethod::Auto : RemeshMethod::Flow;
     o.targetFaces = std::max(8, a.get<int>("targetFaces", 3000));
     o.countTolerance = std::clamp(a.get<double>("countTolerance", 0.1), 0.0, 1.0);
     o.timeout = std::max(0.0, a.get<double>("timeout", 0.0));
@@ -767,7 +768,7 @@ void registerCommands()
                "an error saying how far it got, changing nothing. Returns {name, metrics, layout, attempts: [{layout, faces, defects, irregular}] for every layout tried, notes: where the result departs from what was asked}. With poles= it also returns where each "
                "pole ended up, {point, position, valence, valenceMatched}, or null where none came out near it.",
         .positionalDoc = "source",
-        .flags = flagsWith(remeshFlags("auto"), {{"relaxIterations", "", T::Int, 6, "Tangential relax passes on the surface.", {}, {}, 0.0, 100.0},
+        .flags = flagsWith(remeshFlags("auto", "auto"), {{"relaxIterations", "", T::Int, 6, "Tangential relax passes on the surface.", {}, {}, 0.0, 100.0},
                   {"transferUvs", "", T::Bool, false, "Copy UV sets from the source."},
                   {"transferNormals", "", T::Bool, false, "Copy the source's normals as custom normals."},
                   {"keepSource", "", T::Bool, true, "Keep the source mesh. False deletes it."},
@@ -851,13 +852,21 @@ void registerCommands()
         },
         // 2: symmetry defaults to auto, where it was x. A saved call that left it out, and wasn't steered by a saved
         // preset, mirrored across x.
-        .version = 2,
+        // 3: method defaults to auto, where it was flow.
+        .version = 3,
         .upgraders = {[](json call) {
             const std::string preset = call.is_object() ? call.value("preset", std::string("none")) : std::string("none");
             const auto& builtIn = remeshPresets();
             const bool ownPreset = preset != "none" && std::none_of(builtIn.begin(), builtIn.end(), [&](const RemeshPreset& p) { return preset == p.name; });
             if (call.is_object() && !call.contains("symmetry") && !ownPreset)
                 call["symmetry"] = "x";
+            return call;
+        }, [](json call) {
+            const std::string preset = call.is_object() ? call.value("preset", std::string("none")) : std::string("none");
+            const auto& builtIn = remeshPresets();
+            const bool ownPreset = preset != "none" && std::none_of(builtIn.begin(), builtIn.end(), [&](const RemeshPreset& p) { return preset == p.name; });
+            if (call.is_object() && !call.contains("method") && !ownPreset)
+                call["method"] = "flow";
             return call;
         }},
     });
