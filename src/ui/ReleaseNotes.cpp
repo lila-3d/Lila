@@ -261,8 +261,8 @@ void showReleaseNotes(QWidget* parent)
         });
         links->addWidget(button);
     };
-    addLink("Report a Bug", &issueReport::showBug);
-    addLink("Request a Feature", &issueReport::showRequest);
+    addLink("Report Issue", &issueReport::showBug);
+    addLink("Request Feature", &issueReport::showRequest);
     links->addStretch();
     column->addLayout(links);
 

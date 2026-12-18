@@ -499,10 +499,10 @@ void MainWindow::registerActions()
                   "Looks for a newer Lila and offers to install it when Lila closes."});
     actions::add({"help.reinstall", "Reinstall Lila...", "Help", [this] { updater::reinstall(this); }, nullptr,
                   "Downloads the full installer and replaces every Lila program file, keeping preferences and scenes. Fixes a damaged install."});
-    actions::add({.id = "help.reportIssue", .label = "Report a Bug...", .category = "Help", .run = [this] { issueReport::showBug(this); },
+    actions::add({.id = "help.reportIssue", .label = "Report Issue...", .category = "Help", .run = [this] { issueReport::showBug(this); },
                   .doc = "Sends a bug, crash or performance report to the Lila issue tracker, with your support bundle attached privately. No GitHub account needed.",
-                  .keywords = {"issue", "feedback", "crash", "problem", "support"}});
-    actions::add({.id = "help.requestFeature", .label = "Request a Feature...", .category = "Help", .run = [this] { issueReport::showRequest(this); },
+                  .keywords = {"bug", "feedback", "crash", "problem", "support"}});
+    actions::add({.id = "help.requestFeature", .label = "Request Feature...", .category = "Help", .run = [this] { issueReport::showRequest(this); },
                   .doc = "Asks for a new tool or a change on the Lila issue tracker. No GitHub account needed.",
                   .keywords = {"feedback", "suggest", "idea", "wish", "roadmap"}});
     actions::add({"help.myReports", "My Reports...", "Help", [this] { issueReport::showMyReports(this); }, nullptr,
