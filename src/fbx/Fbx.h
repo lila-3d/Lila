@@ -119,6 +119,11 @@ struct ExportOptions
     /** Write the take (skeletal and animation kinds only). */
     bool animation = true;
     /**
+     * A pose held away from the bind pose with nothing moving still makes a take, so the pose goes out (USD's
+     * SkelAnimation). Off, no take is written and the joints go out in the bind pose, as Maya's FBX has no take for them.
+     */
+    bool heldPoseTake = false;
+    /**
      * Sample every frame of the range. False writes the curves' own keys for nodes whose channels map one to one onto
      * FBX cubic keys (plain translate/rotate/scale curves, constant infinity); the rest are still sampled.
      */
@@ -245,6 +250,7 @@ struct ExportNode
     scene::MeshPtr mesh;   // evaluated outMesh (a skinned mesh's bind shape in skeletal exports); null for an empty
     glm::dmat4 bake{1.0};  // applied to the mesh points (worldSpace)
     bool normalMapped = false; // a material on the mesh has a normal map (Triangulate::Auto)
+    std::vector<std::string> uvSetNames; // by UV set; an empty or missing entry goes out as uv0, uv1...
 
     scene::NodeId source = scene::kNoNode;
     bool joint = false;
@@ -320,6 +326,8 @@ struct ExportScene
     int curveHolder = -1;
     /** ExportOptions::textures: the material of every slot the meshes use that has a material node, by slot. */
     std::map<std::string, ExportMaterial> materials;
+    /** The name written for a slot's material, where it isn't the slot name (the material's exportName). */
+    std::map<std::string, std::string> materialNames;
     std::vector<std::string> warnings;
 };
 

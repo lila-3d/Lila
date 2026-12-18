@@ -454,6 +454,9 @@ NodeType MeshNode::makeType(const NodeType& base)
         {.name = "drawOffset", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrInput | AttrStorable,
          .doc = "Display-only: draws the mesh this many cm closer to the camera, so a retopo mesh stays on top of the surface it "
                 "is built on. Exports, snapping and picking use the real positions.", .minValue = 0.0, .softMax = 2.0},
+        {.name = "uvSetNames", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable | AttrHidden,
+         .doc = "The UV sets' names in the file they came from (map1, UVChannel_1), a JSON list by set. Exports write them; an "
+                "empty entry or a set past the list goes out as uv0, uv1..."},
     };
     t.create = [] { return std::make_unique<MeshNode>(); };
     return t;

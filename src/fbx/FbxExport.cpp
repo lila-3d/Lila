@@ -293,7 +293,8 @@ std::vector<int32_t> firstSeenIds(const std::vector<uint64_t>& keys, std::vector
     return ids;
 }
 
-Geometry buildGeometry(const geo::Mesh& m, const glm::dmat4& toFile, const ExportOptions& opts, bool triangulate)
+Geometry buildGeometry(const geo::Mesh& m, const glm::dmat4& toFile, const ExportOptions& opts, bool triangulate,
+                       const std::vector<std::string>& uvSetNames)
 {
     LILA_ZONE();
 
@@ -434,7 +435,7 @@ Geometry buildGeometry(const geo::Mesh& m, const glm::dmat4& toFile, const Expor
         if (uv.size() != m.cornerCapacity())
             continue;
         Geometry::Uv layer;
-        layer.name = name;
+        layer.name = size_t(set) < uvSetNames.size() && !uvSetNames[size_t(set)].empty() ? uvSetNames[size_t(set)] : name;
         // Equal bits share an entry, as a hash on the bits would.
         std::vector<uint64_t> bits(corners.size());
         tbb::parallel_for(size_t(0), corners.size(), [&](size_t k) { std::memcpy(&bits[k], &uv[corners[k]], sizeof(uint64_t)); });
@@ -2243,20 +2244,31 @@ std::optional<ExportTake> Gather::sampleRange(const std::string& name, double st
     }
 
     bool animated = false;
+    size_t posed = 0;
     for (size_t i = 0; i < count; ++i)
     {
         auto& samples = take.locals[i];
         bool still = std::all_of(samples.begin(), samples.end(), [&](const glm::dmat4& m) { return nearMat(m, out.nodes[i].local, 1e-9); });
         if (still)
             samples.clear();
+        // Held away from the bind pose for the whole range: a pose, not motion.
+        const bool held = !samples.empty() && std::all_of(samples.begin(), samples.end(), [&](const glm::dmat4& m) { return nearMat(m, samples.front(), 1e-9); });
+        posed += held ? 1 : 0;
+        if (held && opts.heldPoseTake)
+            animated = true;
         auto& cams = take.cameras[i];
         if (std::all_of(cams.begin(), cams.end(), [&](const ExportCamera& c) { return c == *out.nodes[i].camera; }))
             cams.clear();
-        animated = animated || !samples.empty() || take.curves[i] || !take.morphWeights[i].empty() || !cams.empty() || !take.meshPoints[i].empty();
+        animated = animated || (!samples.empty() && !held) || take.curves[i] || !take.morphWeights[i].empty() || !cams.empty() ||
+                   !take.meshPoints[i].empty();
     }
     animated = animated || !curveSources.empty();
     if (animated || keep || opts.kind == ExportKind::Animation)
         return take;
+    if (posed)
+        out.warnings.push_back(std::format("{} node(s) are posed away from the bind pose but nothing moves over the range, so no take "
+                                           "is written and they go out in the bind pose",
+                                           posed));
     return std::nullopt;
 }
 } // namespace
@@ -2325,14 +2337,29 @@ void gatherMaterials(scene::Graph& graph, ExportScene& out)
     }
 }
 
-void markNormalMapped(scene::Graph& graph, ExportScene& out)
+/** What the file needs from the meshes' nodes and materials: UV set names, material export names, normal maps. */
+void addFileNames(scene::Graph& graph, ExportScene& out)
 {
     using namespace scene;
     for (ExportNode& e : out.nodes)
-        if (e.mesh)
-            for (const std::string& slot : e.mesh->materialNames())
-                if (const Node* n = materials::find(graph, slot); n && !n->as<std::string>(material::kNormalMap).empty())
-                    e.normalMapped = true;
+    {
+        if (!e.mesh)
+            continue;
+        if (const Node* src = graph.node(e.source); src && src->type().isA("mesh") && src->type().attrs.size() > size_t(MeshNode::kUvSetNames))
+        {
+            const nlohmann::json names = nlohmann::json::parse(src->as<std::string>(MeshNode::kUvSetNames), nullptr, false);
+            if (names.is_array())
+                for (const nlohmann::json& n : names)
+                    e.uvSetNames.push_back(n.is_string() ? n.get<std::string>() : std::string());
+        }
+        for (const std::string& slot : e.mesh->materialNames())
+            if (const Node* n = materials::find(graph, slot))
+            {
+                e.normalMapped = e.normalMapped || !n->as<std::string>(material::kNormalMap).empty();
+                if (const std::string& name = n->as<std::string>(material::kExportName); !name.empty() && name != slot)
+                    out.materialNames[slot] = name;
+            }
+    }
 }
 } // namespace
 
@@ -2440,7 +2467,7 @@ ExportScene gatherExport(scene::Graph& graph, const std::vector<scene::NodeId>& 
             e.bindWorld = e.parent >= 0 ? out.nodes[size_t(e.parent)].bindWorld * e.local : e.local;
         if (opts.kind == ExportKind::Sequence && opts.animation)
             g.sampleTake();
-        markNormalMapped(graph, out);
+        addFileNames(graph, out);
         return out;
     }
     if (opts.worldSpace)
@@ -2464,7 +2491,7 @@ ExportScene gatherExport(scene::Graph& graph, const std::vector<scene::NodeId>& 
     g.buildCurves();
     if (opts.animation)
         g.sampleTake();
-    markNormalMapped(graph, out);
+    addFileNames(graph, out);
     return out;
 }
 
@@ -2709,7 +2736,7 @@ std::string encodeFbx(const ExportScene& sceneIn, const ExportOptions& opts)
         if (geometry == sharedGeometry.size())
         {
             const bool triangulate = opts.triangulate == Triangulate::On || (opts.triangulate == Triangulate::Auto && n.normalMapped);
-            Geometry g = buildGeometry(*n.mesh, basis * n.bake, opts, triangulate);
+            Geometry g = buildGeometry(*n.mesh, basis * n.bake, opts, triangulate, n.uvSetNames);
             int64_t id = nextId++;
             writeGeometry(objects, id, n.name, g);
             ++counts.geometries;
@@ -2725,7 +2752,9 @@ std::string encodeFbx(const ExportScene& sceneIn, const ExportOptions& opts)
             {
                 it->second = nextId++;
                 auto m = scene.materials.find(slot);
-                writeMaterial(objects, it->second, slot, m == scene.materials.end() ? nullptr : &m->second);
+                auto fileName = scene.materialNames.find(slot);
+                writeMaterial(objects, it->second, fileName == scene.materialNames.end() ? slot : fileName->second,
+                              m == scene.materials.end() ? nullptr : &m->second);
                 if (m != scene.materials.end())
                 {
                     const std::pair<const std::optional<ExportTexture>*, const char*> maps[] = {

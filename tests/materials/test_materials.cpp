@@ -289,6 +289,30 @@ TEST_CASE("FBX triangulate auto splits only normal-mapped meshes")
     CHECK(faces == std::map<std::string, int>{{"M_Bumpy", 12}, {"M_Plain", 6}});
 }
 
+TEST_CASE("FBX keeps UV set names and material names a node can't have")
+{
+    run("newScene");
+    run("createMaterial", {{"args", {"M_Skin"}}});
+    run("setAttr", {{"args", {"M_Skin.exportName", "ns:Skin #2"}}});
+    std::string cube = run("polyCube")[0];
+    run("assignMaterial", {{"args", {"M_Skin", cube}}});
+    run("setAttr", {{"args", {cube + ".uvSetNames", "[\"map1\"]"}}});
+    auto path = tempFile("file_names.fbx");
+    run("exportFbx", {{"args", {path.string(), cube}}});
+
+    run("newScene");
+    run("importFbx", {{"args", {path.string()}}});
+    std::string mesh;
+    for (const json& n : run("ls", {{"type", "mesh"}}))
+        mesh = n.get<std::string>();
+    REQUIRE(!mesh.empty());
+    CHECK(run("getAttr", {{"args", {mesh + ".uvSetNames"}}}) == "[\"map1\"]");
+    std::vector<std::string> exportNames;
+    for (const json& m : run("listMaterials"))
+        exportNames.push_back(run("materialInfo", {{"args", {m}}})["exportName"].get<std::string>());
+    CHECK(std::ranges::find(exportNames, "ns:Skin #2") != exportNames.end());
+}
+
 TEST_CASE("roughness default and packed layout survive scene files")
 {
     using namespace scene;

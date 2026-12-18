@@ -43,6 +43,7 @@ public:
         kRetopoGuides,
         kRetopoConstructs,
         kDrawOffset,
+        kUvSetNames,
         kCount
     };
 
