@@ -74,7 +74,8 @@ struct Override
     std::vector<std::string> popupHidden; // flags the adjust-last-op popup leaves out though it could edit them
     std::map<std::string, std::string> labels;
     std::map<std::string, std::string> sections;
-    std::map<std::string, std::vector<std::pair<std::string, std::string>>> choices; // flag -> (value, label)
+    /** flag -> (value, label). A Bool flag takes "true" and "false": a dropdown naming both states, still stored as a bool. */
+    std::map<std::string, std::vector<std::pair<std::string, std::string>>> choices;
     std::map<std::string, std::map<std::string, std::string>> choiceDocs;            // flag -> value -> its doc
     std::map<std::string, std::map<std::string, std::string>> choiceGroups;          // flag -> value -> its group
     struct Range

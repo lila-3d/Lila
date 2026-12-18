@@ -94,16 +94,34 @@ void registerBuiltinOverrides(std::map<std::string, Override, std::less<>>& m)
     skinMirror.choices["axis"] = {{"x", "X"}, {"y", "Y"}, {"z", "Z"}};
     skinMirror.order = {"axis", "positiveToNegative", "searchReplace", "tolerance"};
     skinMirror.shown = {"searchReplace"};
-    skinMirror.labels = {{"axis", "Mirror Axis"}, {"positiveToNegative", "+ to -"}, {"searchReplace", "Side Names"}};
+    skinMirror.choices["positiveToNegative"] = {{"true", "+ to -"}, {"false", "- to +"}};
+    skinMirror.labels = {{"axis", "Mirror Axis"}, {"positiveToNegative", "Mirror Direction"}, {"searchReplace", "Side Names"}};
     skinMirror.ranges["tolerance"] = {0.0, 10.0, 0.01, " cm"};
     m["mirrorSkinWeights"] = std::move(skinMirror);
 
     O jointMirror;
     jointMirror.choices["axis"] = {{"x", "X"}, {"y", "Y"}, {"z", "Z"}};
+    jointMirror.choices["behavior"] = {{"true", "Behavior"}, {"false", "Orientation"}};
+    jointMirror.choiceDocs["behavior"] = {{"true", "Mirrors the joint axes, so equal rotations make mirrored poses."},
+                                          {"false", "Keeps the joint axes pointing the same way in the world."}};
+    jointMirror.labels = {{"axis", "Mirror Axis"}, {"behavior", "Mirror Function"}, {"searchReplace", "Side Names"}};
+    m["puppeteerMirrorJoints"] = jointMirror;
+    jointMirror.shown = {"searchReplace"};
     m["mirrorJoints"] = std::move(jointMirror);
 
     const std::vector<std::pair<std::string, std::string>> signedAxes = {{"x", "X"}, {"y", "Y"}, {"z", "Z"},
                                                                          {"-x", "-X"}, {"-y", "-Y"}, {"-z", "-Z"}};
+    O orient;
+    orient.choices["primaryAxis"] = signedAxes;
+    orient.choices["secondaryAxis"] = signedAxes;
+    orient.choices["secondaryWorldAxis"] = signedAxes;
+    orient.labels = {{"secondaryWorldAxis", "Secondary World Axis"}, {"children", "Orient Children"}};
+    orient.liveNotes["secondaryAxis"] = [](const json& v) -> std::string {
+        const std::string primary = v.value("primaryAxis", "x"), secondary = v.value("secondaryAxis", "y");
+        return primary.back() == secondary.back() ? "Primary and secondary must be different axes." : "";
+    };
+    m["orientJoint"] = std::move(orient);
+
     O looker;
     looker.choices["aimAxis"] = signedAxes;
     looker.choices["upAxis"] = signedAxes;
@@ -493,7 +511,8 @@ std::vector<Field> fields(std::string_view command, const json& fixed)
         {
             if (auto it = o->choices.find(flag.name); it != o->choices.end())
             {
-                f.kind = FieldKind::Choice;
+                if (flag.type != ArgType::Bool)
+                    f.kind = FieldKind::Choice;
                 f.choices.clear();
                 f.choiceLabels.clear();
                 for (const auto& [value, label] : it->second)

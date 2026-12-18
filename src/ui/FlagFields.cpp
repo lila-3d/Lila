@@ -144,10 +144,24 @@ void flagLabelStyle(QWidget* w)
         pal.setColor(group, QPalette::WindowText, themeColor("dimText"));
     w->setPalette(pal);
 }
+
+/** A bool whose two states have names: a dropdown of them that reads and writes the bool. */
+FlagFieldWidgets makeBoolChoice(const opt::Field& f, const json& value, std::function<void(const json&)> changed, QWidget* parent)
+{
+    auto name = [](const json& v) { return json(jsonNumber(v) != 0.0 ? "true" : "false"); };
+    opt::Field choice = f;
+    choice.kind = opt::FieldKind::Choice;
+    choice.defaultValue = name(f.defaultValue);
+    FlagFieldWidgets out = makeFlagField(choice, name(value), [changed](const json& v) { changed(v == "true"); }, parent);
+    out.set = [set = out.set, name](const json& v) { set(name(v)); };
+    return out;
+}
 } // namespace
 
 FlagFieldWidgets makeFlagField(const opt::Field& f, const json& value, std::function<void(const json&)> changed, QWidget* parent)
 {
+    if (f.kind == opt::FieldKind::Check && !f.choices.empty())
+        return makeBoolChoice(f, value, std::move(changed), parent);
     FlagFieldWidgets out;
     QString label = QString::fromStdString(f.label);
     switch (f.kind)
