@@ -8,6 +8,7 @@
 #include "ui/DroneCamera.h"
 #include "ui/FeatureStatus.h"
 #include "ui/CreditsDialog.h"
+#include "ui/ReleaseNotes.h"
 #include "ui/LicensesDialog.h"
 #include "ui/AudioUi.h"
 #include "ui/MediaLane.h"
@@ -472,6 +473,7 @@ void MainWindow::registerActions()
                       scheduleLayoutSave();
                   }, nullptr, "Hides every docked panel so the viewports fill the window. Again to bring them back."});
     actions::add({"help.about", "About Lila", "Help", [this] { showAbout(); }, nullptr, "Version and copyright."});
+    actions::add({"help.releaseNotes", "Release Notes", "Help", [this] { showReleaseNotes(this); }, nullptr, "What changed in each release."});
     actions::add({"help.licenses", "Licenses", "Help", [this] { showLicenses(this); }, nullptr,
                   "The third-party components in Lila and their licenses."});
     actions::add({"help.credits", "Credits", "Help", [this] { showCredits(this); }, nullptr,

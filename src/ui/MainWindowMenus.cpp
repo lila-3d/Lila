@@ -407,7 +407,7 @@ void MainWindow::buildMenus()
     menus::addActions("Help", {"help.hotkeyCheatSheet", "viewport.toggleKeys", "help.updateDocs", "#Search", "window.searchMenus", "window.searchScene", "window.searchTearOffs",
                                "#Feedback", "help.reportIssue", "help.requestFeature", "help.myReports", "help.roadmap", "#Problems", "help.perfTrace", "help.supportBundle", "help.copyLastCrash",
                                "help.crashReports", "help.gpuDriver", "#Setup", "help.agentSetup", "help.telemetry", "help.checkUpdates", "help.reinstall", "help.prefsFolder", "",
-                               "help.licenses", "help.credits", "help.about"});
+                               "help.releaseNotes", "help.licenses", "help.credits", "help.about"});
 
     buildPanelMenus();
 

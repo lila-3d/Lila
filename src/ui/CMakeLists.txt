@@ -196,6 +196,7 @@ lila_module(lila_ui UI
     CreditsDialog.cpp CreditsDialog.h
     ProgressOverlay.cpp ProgressOverlay.h
     ReferenceEditor.cpp ReferenceEditor.h
+    ReleaseNotes.cpp ReleaseNotes.h
     RenderSettingsDialog.cpp RenderSettingsDialog.h
     ScriptPanel.cpp ScriptPanel.h
     Shelf.cpp Shelf.h
