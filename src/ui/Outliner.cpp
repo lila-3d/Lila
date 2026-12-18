@@ -72,6 +72,7 @@ constexpr int kSourceRowRole = Qt::UserRole + 7; // the ExtraRow id of a source'
 constexpr int kStatesRole = Qt::UserRole + 8;    // outlinerStates::packed
 constexpr int kIssueRole = Qt::UserRole + 9;     // worst own issue: severity * 2 + blocking, -1 for none
 constexpr int kIssueCountRole = Qt::UserRole + 10;
+constexpr int kLeftOutRole = Qt::UserRole + 11; // visible, but outside the active view's isolation
 
 constexpr int kOutlinerRowHeight = 24;
 constexpr int kStateIcon = 16;
@@ -143,13 +144,13 @@ public:
                                   Qt::AlignLeft | Qt::AlignVCenter, count);
             }
         }
-        paintStates(painter, option, states, slots);
+        paintStates(painter, option, states, slots, index.data(kLeftOutRole).toBool());
         painter->restore();
     }
 
 private:
     /** An icon whose state is off shows only under the cursor, except the eye, unless Always Show Icons is on. */
-    static void paintStates(QPainter* painter, const QStyleOptionViewItem& option, uint32_t states, const std::vector<int>& slots)
+    static void paintStates(QPainter* painter, const QStyleOptionViewItem& option, uint32_t states, const std::vector<int>& slots, bool leftOut)
     {
         using outlinerStates::Id;
         using outlinerStates::Value;
@@ -167,6 +168,12 @@ private:
             // Hidden reads dimmed, like the row; the other states read brighter on than off.
             const bool dim = v == Value::Inherited || (id == Id::Visibility ? v == Value::On : v == Value::Off);
             const bool slashed = v == Value::On || (v == Value::Inherited && id != Id::Visibility);
+            // A visible row isolated out of the view gets its own eye, so it doesn't read as hidden.
+            if (id == Id::Visibility && v == Value::Off && leftOut)
+            {
+                icon("eye-dotted").paint(painter, stateIconRect(option.rect, int(s)), Qt::AlignCenter, selected ? QIcon::Active : QIcon::Normal);
+                continue;
+            }
             icon(slashed ? d.iconOn : d.iconOff)
                 .paint(painter, stateIconRect(option.rect, int(s)), Qt::AlignCenter, dim ? QIcon::Disabled : selected ? QIcon::Active : QIcon::Normal);
         }
@@ -1176,6 +1183,7 @@ void Outliner::restyle(const std::unordered_set<scene::NodeId>* only)
             continue;
         item->setData(0, kStyleRole, style);
         item->setData(0, kStatesRole, states);
+        item->setData(0, kLeftOutRole, leftOut && !hidden);
         item->setData(0, kIssueRole, marks.own ? QVariant(int(marks.own->severity) * 2 + (marks.own->blocking ? 1 : 0)) : QVariant());
         item->setData(0, kIssueCountRole, rowIssues ? int(rowIssues->size()) : 0);
         RowIssues iconMarks = marks;
@@ -1196,6 +1204,8 @@ void Outliner::restyle(const std::unordered_set<scene::NodeId>* only)
             item->setToolTip(0, QString::fromStdString(g.fullPath(id) + "\n" + n->type().name + (doc.empty() ? "" : "\n" + doc) +
                                                        (flagged ? "\nPlaceholder: no light extension renders this light." : "")));
         }
+        if (leftOut && !hidden)
+            item->setToolTip(0, item->toolTip(0) + "\nLeft out of Isolate Select in the active view.");
         if (rowIssues)
             item->setToolTip(0, item->toolTip(0) + "\n\n" + issues::lines(*rowIssues));
         QColor c = hidden || kept || leftOut ? themeShade(100) : referenced ? themeShade(150) : normal;
