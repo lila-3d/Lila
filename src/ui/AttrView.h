@@ -10,6 +10,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -89,6 +90,14 @@ LILA_UI_API std::string viewportScrub();
 LILA_UI_API void setViewportScrub(const std::string& mode);
 /** A scrub step for a drag of dx pixels at base step size, with the speed and hyperbolic settings applied. */
 LILA_UI_API double scrubStep(double base, int dx);
+
+/** Where a drag on a number stops; an end without a value is open. Typed values only obey the attr's hard limits. */
+struct DragRange
+{
+    std::optional<double> lo, hi;
+};
+/** The plug's drag range: a morph target weight's slider range, else the attr's soft limits, else its hard ones. */
+LILA_UI_API DragRange dragRange(const scene::PlugRef& plug);
 
 /** Called after any setting here or the lead changes. Returns an id for removeListener. */
 LILA_UI_API int addListener(std::function<void()> fn);

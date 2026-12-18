@@ -2,6 +2,7 @@
 
 #include "core/PrefStore.h"
 #include "scene/Graph.h"
+#include "scene/Morphs.h"
 
 #include <QApplication>
 #include <QCursor>
@@ -362,6 +363,16 @@ double scrubStep(double base, int dx)
     if (hyperbolicScrub())
         step *= 1.0 + std::abs(dx) * 0.25;
     return step;
+}
+
+DragRange dragRange(const scene::PlugRef& plug)
+{
+    const scene::Graph& g = scene::Graph::current();
+    const scene::Node* n = g.node(plug.node);
+    if (n && plug.attr == scene::morphs::kWeight && n->type().isA("morphTarget"))
+        return {n->as<double>(scene::morphs::kSliderMin), n->as<double>(scene::morphs::kSliderMax)};
+    const scene::AttrDef& def = g.attr(plug);
+    return {def.softMin ? def.softMin : def.minValue, def.softMax ? def.softMax : def.maxValue};
 }
 
 int addListener(std::function<void()> fn)

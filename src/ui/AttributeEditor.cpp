@@ -732,10 +732,10 @@ private:
     QString mBefore;
 };
 
-/** The range a field's fill spans: the soft range, else the hard one; none unless both ends are known. */
-std::optional<std::pair<double, double>> fillSpan(const scene::AttrDef& def)
+/** The range a field's fill spans: its drag range, none unless both ends are known. */
+std::optional<std::pair<double, double>> fillSpan(const scene::PlugRef& plug)
 {
-    const std::optional<double> lo = def.softMin ? def.softMin : def.minValue, hi = def.softMax ? def.softMax : def.maxValue;
+    const auto [lo, hi] = attrView::dragRange(plug);
     if (!lo || !hi || *hi <= *lo)
         return std::nullopt;
     return std::pair{*lo, *hi};
@@ -1718,7 +1718,7 @@ void AttributeEditor::rebuild()
 
         const QString unit = aeUnitOf(def);
         auto numberEdit = [&](int component) {
-            const std::optional<std::pair<double, double>> span = fillSpan(def);
+            const std::optional<std::pair<double, double>> span = fillSpan(ref);
             auto* e = new NumberField(span, unit, component >= 0 && !(def.flags & scene::AttrColor) ? char('X' + component) : 0);
             e->setReadOnly(readOnly);
             if (readOnly)

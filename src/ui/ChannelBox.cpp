@@ -294,6 +294,19 @@ double clampToLimits(const scene::AttrDef& def, double v)
     return v;
 }
 
+/** Where a scrub from start stops: the plug's drag range, stretched to a start already outside it so the value never jumps. */
+std::pair<double, double> scrubLimits(const scene::PlugRef& plug, double start)
+{
+    const auto [lo, hi] = attrView::dragRange(plug);
+    return {std::min(lo.value_or(-HUGE_VAL), start), std::max(hi.value_or(HUGE_VAL), start)};
+}
+
+double scrubbed(const scene::PlugRef& plug, double start, double offset)
+{
+    const auto [lo, hi] = scrubLimits(plug, start);
+    return clampToLimits(Graph::current().attr(plug), std::clamp(start + offset, lo, hi));
+}
+
 /**
  * The setAttr value for text typed into a channel: on/off for bools, an enum's name or index, otherwise a number or
  * an expression on the channel's current value. nullopt when the text doesn't fit the channel.
@@ -2104,10 +2117,10 @@ void ChannelBox::scrub(QPoint pos, Qt::KeyboardModifiers mods)
     double lo = HUGE_VAL, hi = -HUGE_VAL;
     for (auto& [plug, value] : s.saved)
     {
-        const scene::AttrDef& def = Graph::current().attr(plug);
-        double base = numericOf(value, -1);
-        lo = std::min(lo, def.minValue.value_or(-HUGE_VAL) - base);
-        hi = std::max(hi, def.maxValue.value_or(HUGE_VAL) - base);
+        const double start = numericOf(value, -1);
+        const auto [from, to] = scrubLimits(plug, start);
+        lo = std::min(lo, from - start);
+        hi = std::max(hi, to - start);
     }
     if (lo <= hi)
         s.accum = std::clamp(s.accum, lo, hi);
@@ -2133,7 +2146,7 @@ void ChannelBox::applyScrub()
     {
         try
         {
-            double v = clampToLimits(g.attr(plug), numericOf(value, -1) + s.accum);
+            double v = scrubbed(plug, numericOf(value, -1), s.accum);
             if (std::holds_alternative<int64_t>(value))
                 g.setValue(plug, int64_t(std::llround(v)));
             else
@@ -2197,7 +2210,7 @@ void ChannelBox::endScrub(bool commit)
         UndoChunk chunk("Drag Channels");
         for (auto& [plug, value] : s.saved)
         {
-            double v = clampToLimits(g.attr(plug), numericOf(value, -1) + s.accum);
+            double v = scrubbed(plug, numericOf(value, -1), s.accum);
             json jv = std::holds_alternative<int64_t>(value) ? json(int64_t(std::llround(v))) : json(std::round(v * 1e4) / 1e4);
             try
             {
