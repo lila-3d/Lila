@@ -173,6 +173,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"select.marqueeTool", "marquee-2"},
     {"select.lassoTool", "lasso"},
     {"viewport.togglePreselectObjects", "click"},
+    {"select.toggleModePerObject", "vector"},
     {"viewport.toggleHighlightSelection", "scan-cube"},
     {"select.mask.curve", "vector-bezier"},
     {"select.mask.mesh", "cube"},

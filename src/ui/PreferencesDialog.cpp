@@ -56,6 +56,7 @@
 #include "ui/editor/Format.h"
 #include "ui/DocsUi.h"
 #include "ui/FileDialog.h"
+#include "ui/PaintSelect.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -1127,6 +1128,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         sectionHeader(tools, "Selection");
         toggleField(tools, "Marquee selects what it touches", "/select/marqueeTouch", true);
         pageTip(tools, "Off, a marquee selects only the edges and faces whose centre it covers.");
+        toggleField(tools, "Component mode per object", paintSelect::kModePerObjectPref, false);
         toggleField(tools, "Camera-based selection", "/select/cameraBased", false);
         pageTip(tools, "Component marquees skip what is hidden behind surfaces.");
         toggleField(tools, "Backface culling selection", "/select/backfaceCulling", false);

@@ -129,6 +129,7 @@ std::optional<bool> viewportActionState(const std::string& id, const ViewportWid
         {"measure.toggleShow", "/measure/show", true},
         {"select.toggleCameraBased", "/select/cameraBased", false},
         {"select.toggleBackfaceCulling", "/select/backfaceCulling", false},
+        {"select.toggleModePerObject", paintSelect::kModePerObjectPref, false},
         {"select.toggleLasso", "/select/lasso", false},
         {"select.edgesByCenter", scene::componentPick::kEdgesByCenter, false},
         {"select.facesByCenter", scene::componentPick::kFacesByCenter, false},

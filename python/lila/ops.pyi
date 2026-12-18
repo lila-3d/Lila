@@ -10200,6 +10200,13 @@ def selectMode(*objects: Any) -> Any:
         objects: [mode].
     """
 
+def selectModeOn(*objects: Any) -> Any:
+    """Add a mesh to the selection and switch to vertex, edge or face selection on it alone. The objects already selected stay as they are: whole when coming from object mode, or still editable in a component mode. A command can then work from the whole ones to the picked components (copySkinWeights). Returning to object mode ends it.
+
+    Args:
+        objects: mesh, mode.
+    """
+
 def selectPathBetween(*objects: Any, kind: str | None = None, to: int | None = None, replace: bool | None = None, deselect: bool | None = None, symmetric: bool | None = None, **flags: Any) -> Any:
     """Select the components between two of a mesh's vertices, edges or faces: the shorter way along a loop or ring they share, else the shortest path across the surface. Neighbours (vertices on one edge, edges along a loop or across a quad on no loop they share, faces sharing an edge) select the whole loop or ring through both instead, unless deselecting. Adds to the selection unless replace or deselect. Returns the ids in order.
 

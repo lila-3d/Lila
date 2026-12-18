@@ -244,7 +244,7 @@ Node& meshFlag(const Args& a, const char* cmd)
     std::string name = a.get<std::string>("mesh", "");
     if (name.empty())
     {
-        std::vector<NodeId> candidates = g.selection();
+        std::vector<NodeId> candidates = components::liveSelection();
         for (auto& [node, ids] : components::selected(components::mode()))
             candidates.push_back(node);
         for (NodeId id : candidates)

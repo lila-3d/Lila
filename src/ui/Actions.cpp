@@ -23,6 +23,7 @@
 #include "ui/LocateFlash.h"
 #include "ui/MaterialDraw.h"
 #include "ui/OptionBox.h"
+#include "ui/PaintSelect.h"
 #include "ui/SpinScrub.h"
 #include "ui/SceneLights.h"
 #include "ui/ViewportDisplay.h"
@@ -1159,6 +1160,9 @@ void registerBuiltins()
                "The component modes still show their components.");
     togglePref("viewport.togglePreselectObjects", "Highlight Objects Under Cursor", "/viewport/preselect/objects", false,
                "In object mode, the object under the cursor highlights before it is clicked.");
+    togglePref("select.toggleModePerObject", "Component Mode Per Object", paintSelect::kModePerObjectPref, false,
+               "Right-click an object and pick Vertex, Edge or Face to edit that object only. The other selected objects stay "
+               "selected as whole objects, like in Maya. Use it to copy skin weights onto picked vertices.");
     togglePref("select.toggleSymmetric", "Symmetric Selection", "/select/symmetric", true,
                "With symmetry on, clicking, dragging and loop picks select the mirror images too.");
     togglePref("viewport.toggleSymmetryLine", "Show Symmetry Line", vd::kSymmetryEdges, true,

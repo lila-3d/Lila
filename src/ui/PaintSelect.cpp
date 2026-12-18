@@ -53,7 +53,7 @@ std::vector<NodeId> hilited()
     std::vector<NodeId> out;
     const bool inherit = scene::inheritVisibility();
     // Meshes under a selected group count too; hidden ones only when selected themselves.
-    for (NodeId id : uv::meshesUnder(g, g.selection()))
+    for (NodeId id : uv::meshesUnder(g, scene::components::liveSelection()))
         if ((std::ranges::find(g.selection(), id) != g.selection().end() || pickableMesh(g, id, inherit)) &&
             isolate::shows(scene::isolation::active(), id))
             out.push_back(id);

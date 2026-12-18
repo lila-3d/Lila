@@ -625,8 +625,11 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
         for (scene::NodeId id : hilited(mIsolation))
             hilite.insert(id);
     std::unordered_set<scene::NodeId> selected;
-    if (highlight && !componentMode)
-        selected.insert(g.selection().begin(), g.selection().end());
+    if (highlight)
+    {
+        const std::vector<scene::NodeId> lit = componentMode ? scene::components::wholeObjects() : g.selection();
+        selected.insert(lit.begin(), lit.end());
+    }
     const viewportDisplay::SelectionOrderColors order = viewportDisplay::selectionOrderColors(g);
     const glm::vec4 snapColor = themeLinear("wireSnapSurface", kSnapSurfaceWireColor);
     const std::vector<scene::NodeId> snaps = live ? surfaceSnap::surfaces() : std::vector<scene::NodeId>();
@@ -724,7 +727,7 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
         if (id == pickHover)
             flags = render::DrawPreselect;
         else if (selected.contains(id) && (!tool || tool->showsSelection(id)))
-            flags = order.other(id) ? render::DrawSelected | render::DrawSelectedOther : render::DrawSelected;
+            flags = !componentMode && order.other(id) ? render::DrawSelected | render::DrawSelectedOther : render::DrawSelected;
         else if (selected.contains(id) && tool && tool->dimsSelection(id))
             flags = render::DrawUnderSelected;
         else if (preselecting && (mPreselect.node == id || (e.arrayed != scene::kNoNode && preselectedArray(g, id, mPreselect.node))))

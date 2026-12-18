@@ -1,5 +1,6 @@
 #include "TestUtil.h"
 
+#include "scene/Components.h"
 #include "scene/Skin.h"
 
 #include <filesystem>
@@ -199,4 +200,29 @@ TEST_CASE("heatmap bind, unbind and bind pose")
         CHECK(glm::length(plain[i] - rest[i]) < 1e-9);
     for (NodeId id : graph().nodes())
         CHECK(graph().node(id)->type().name != "skinInfluence");
+}
+
+TEST_CASE("undoing a component mode on one mesh restores the mode, the selection and what was whole")
+{
+    std::string a = skinnedCylinder();
+    std::string b = run("polyCube", {{"name", "Other"}})[0];
+    run("selectMode", {{"args", {"object"}}});
+    run("select", {{"args", {a}}});
+    run("selectModeOn", {{"args", {b, "edge"}}});
+    run("undo");
+    CHECK(run("selectMode") == "object");
+    CHECK(!graph().isSelected(node(b).id()));
+    run("redo");
+    CHECK(run("selectMode") == "edge");
+    CHECK(components::wholeObjects() == std::vector<NodeId>{node(a).id()});
+
+    // A third mesh joins the one being edited, and an object kept whole can join too.
+    std::string c = run("polyCube", {{"name", "Third"}})[0];
+    run("select", {{"args", {a}}});
+    run("selectModeOn", {{"args", {b, "edge"}}});
+    run("selectModeOn", {{"args", {c, "vertex"}}});
+    CHECK(components::liveSelection() == std::vector<NodeId>{node(b).id(), node(c).id()});
+    run("selectModeOn", {{"args", {a, "vertex"}}});
+    CHECK(components::wholeObjects().empty());
+    run("selectMode", {{"args", {"object"}}});
 }

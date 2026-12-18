@@ -321,6 +321,13 @@ bool ViewportWidget::pickOtherObject(QPointF at)
     const std::vector<scene::NodeId> live = hilited(mIsolation);
     if (std::ranges::find(live, n->id()) != live.end())
         return false;
+    // A near miss over an object kept whole must not end picking on the mesh in front of or behind it.
+    for (scene::NodeId whole : scene::components::wholeObjects())
+    {
+        const std::vector<scene::NodeId> under = scene::Graph::current().descendants(whole);
+        if (whole == n->id() || std::ranges::find(under, n->id()) != under.end())
+            return false;
+    }
     try
     {
         ops::execute("select", {{"args", {n->path()}}}, CallSource::UI);
