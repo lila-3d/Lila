@@ -88,6 +88,50 @@ void registerBuiltinOverrides(std::map<std::string, Override, std::less<>>& m)
     mirror.ranges["tolerance"] = {0.0, 10.0, 0.001, " cm"};
     m["polyMirror"] = std::move(mirror);
 
+    O skinMirror;
+    skinMirror.choices["axis"] = {{"x", "X"}, {"y", "Y"}, {"z", "Z"}};
+    skinMirror.order = {"axis", "positiveToNegative", "searchReplace", "tolerance"};
+    skinMirror.shown = {"searchReplace"};
+    skinMirror.labels = {{"axis", "Mirror Axis"}, {"positiveToNegative", "+ to -"}, {"searchReplace", "Side Names"}};
+    skinMirror.ranges["tolerance"] = {0.0, 10.0, 0.01, " cm"};
+    m["mirrorSkinWeights"] = std::move(skinMirror);
+
+    O jointMirror;
+    jointMirror.choices["axis"] = {{"x", "X"}, {"y", "Y"}, {"z", "Z"}};
+    m["mirrorJoints"] = std::move(jointMirror);
+
+    const std::vector<std::pair<std::string, std::string>> signedAxes = {{"x", "X"}, {"y", "Y"}, {"z", "Z"},
+                                                                         {"-x", "-X"}, {"-y", "-Y"}, {"-z", "-Z"}};
+    O looker;
+    looker.choices["aimAxis"] = signedAxes;
+    looker.choices["upAxis"] = signedAxes;
+    m["looker"] = std::move(looker);
+
+    O moveOpts;
+    moveOpts.choices["space"] = {{"world", "World"}, {"object", "Object"}, {"parent", "Parent"}};
+    m["move"] = std::move(moveOpts);
+
+    O rotateOpts;
+    rotateOpts.choices["space"] = {{"world", "World"}, {"object", "Object"}, {"parent", "Parent"}, {"gimbal", "Gimbal"}};
+    m["rotate"] = std::move(rotateOpts);
+
+    O rename;
+    rename.choices["order"] = {{"selection", "Selection"}, {"outliner", "Outliner"}};
+    m["batchRename"] = std::move(rename);
+
+    O drive;
+    drive.choices["interpolation"] = {{"linear", "Linear"}, {"spline", "Spline"}, {"flat", "Flat"},
+                                      {"step", "Step"},     {"auto", "Auto"},     {"clamped", "Clamped"}};
+    m["driveChannel"] = std::move(drive);
+
+    O radius;
+    radius.choices["display"] = {{"radius", "Radius"}, {"diameter", "Diameter"}, {"both", "Both"}};
+    m["radiusMeasure"] = std::move(radius);
+
+    O symmetry;
+    symmetry.choices["axis"] = {{"", "Current"}, {"x", "X"}, {"y", "Y"}, {"z", "Z"}, {"radial", "Radial"}};
+    m["toggleSymmetry"] = std::move(symmetry);
+
     O quads;
     quads.ranges["maxAngle"] = {0.0, 180.0, 1.0, " deg"};
     m["polyQuadrangulate"] = std::move(quads);

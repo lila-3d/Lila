@@ -522,7 +522,8 @@ void registerImagePlaneCommands()
         .name = "imagePlaneView",
         .doc = "Sets which views image planes show in: only the view, also the view, not the view, or back to the default. Returns the planes.",
         .positionalDoc = "image planes (omit for the selected ones)",
-        .flags = {{"view", "v", T::String, nullptr, "View: persp, top, bottom, front, back, left, right or side."},
+        .flags = {{"view", "v", T::String, nullptr, "View: persp, top, bottom, front, back, left, right or side.",
+                   {"persp", "top", "bottom", "front", "back", "left", "right", "side"}},
                   {"mode", "m", T::String, std::string("only"), "only, add, remove, or all (the default views again).", {"only", "add", "remove", "all"}}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
