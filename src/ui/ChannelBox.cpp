@@ -36,6 +36,7 @@
 #include "scene/Transform.h"
 #include "scene/Modifiers.h"
 #include "scene/Morphs.h"
+#include "scene/Skin.h"
 #include "scene/Spaces.h"
 #include "ui/Animation.h"
 #include "ui/Deletion.h"
@@ -691,6 +692,24 @@ ChannelBox::ChannelBox(QWidget* parent) : QWidget(parent)
         {
             QMenu menu(this);
             menu.addAction(icon("pencil"), "Rename", [this, row = idx.row()] { editHeaderName(row); });
+            auto select = [&menu](const char* label, const scene::Node* node) {
+                if (node)
+                    menu.addAction(label, [path = node->path()] {
+                        try
+                        {
+                            ops::execute("select", {{"args", {path}}}, CallSource::UI);
+                        }
+                        catch (const CommandError& e)
+                        {
+                            log::error("{}", e.what());
+                        }
+                    });
+            };
+            Graph& g = Graph::current();
+            const Row& head = mRows[size_t(idx.row())];
+            select("Select", g.node(head.node));
+            if (head.binding)
+                select("Select Mesh", g.node(scene::skin::meshOf(g, head.node)));
             menu.exec(mTable->viewport()->mapToGlobal(pos));
             return;
         }
@@ -1163,13 +1182,14 @@ uint32_t ChannelBox::stateOf(scene::PlugRef ref, scene::NodeId* source)
 
 bool ChannelBox::passesFilter(const Row& row, scene::NodeId lead) const
 {
-    if (row.header)
+    if (row.header && !row.binding)
         return true;
-    if (row.point >= 0)
+    if (row.point >= 0 || row.binding)
     {
         const QString q = mFilter ? mFilter->text().trimmed() : QString();
         return std::all_of(mChips.begin(), mChips.end(), [](const auto& c) { return c.second == 0; }) &&
-               (q.isEmpty() || QString::fromStdString(row.label).contains(q, Qt::CaseInsensitive));
+               (q.isEmpty() || QString::fromStdString(row.label).contains(q, Qt::CaseInsensitive) ||
+                (row.binding && QString::fromStdString(row.attr).contains(q, Qt::CaseInsensitive)));
     }
     Graph& g = Graph::current();
     const scene::NodeId owner = row.node ? row.node : lead;
@@ -1499,6 +1519,16 @@ std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
     if (!rows.empty())
         rows.push_back({n->name(), -1, -1, scene::PlugType::Float, lead, true});
     addChannels(n, scene::kNoNode);
+    for (const scene::skin::Binding& b : scene::skin::bindingsOf(g, lead))
+    {
+        const scene::Node* mesh = g.node(b.mesh);
+        Row row;
+        row.attr = g.node(b.skin)->name();
+        row.node = b.skin;
+        row.header = row.binding = true;
+        row.label = !b.weighted ? "No weights" : mesh ? mesh->name() : std::string();
+        rows.push_back(std::move(row));
+    }
     if (!n->type().isA("mesh"))
         return rows;
 
@@ -1604,7 +1634,7 @@ void ChannelBox::refresh()
         std::vector<Row> all = buildRows(lead);
         for (size_t i = 0; i < all.size(); ++i)
         {
-            if (all[i].header)
+            if (all[i].header && !all[i].binding)
             {
                 size_t j = i + 1;
                 while (j < all.size() && !all[j].header && !passesFilter(all[j], lead))
@@ -1619,7 +1649,7 @@ void ChannelBox::refresh()
     }
     bool sameLayout = rows.size() == mRows.size() &&
                       std::equal(rows.begin(), rows.end(), mRows.begin(), [](const Row& a, const Row& b) {
-                          return a.attr == b.attr && a.node == b.node && a.header == b.header && a.component == b.component && a.label == b.label &&
+                          return a.binding == b.binding && a.attr == b.attr && a.node == b.node && a.header == b.header && a.component == b.component && a.label == b.label &&
                                  a.element == b.element && a.point == b.point;
                       });
     // A scrub holds row indices, so it only ever sees values change.
@@ -1652,6 +1682,18 @@ void ChannelBox::refresh()
                 mTable->setItem(r, 0, head);
                 mTable->setItem(r, 1, new QTableWidgetItem());
                 mTable->item(r, 1)->setFlags(Qt::NoItemFlags);
+                if (row.binding)
+                {
+                    const scene::Node* mesh = g.node(scene::skin::meshOf(g, row.node));
+                    const QString bound = mesh ? QString::fromStdString("Bound to " + mesh->path()) : QString("Feeds no mesh");
+                    QTableWidgetItem* what = mTable->item(r, 1);
+                    what->setFlags(Qt::ItemIsEnabled);
+                    what->setText(QString::fromStdString(row.label));
+                    what->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                    what->setForeground(themeColor("dimText"));
+                    what->setToolTip(row.label == "No weights" ? bound + "\nNo point has weight on this object" : bound);
+                    continue;
+                }
                 mTable->setSpan(r, 0, 1, 2);
                 continue;
             }

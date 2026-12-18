@@ -71,6 +71,8 @@ private:
         int element = -1;
         /** A world axis of the selected components' centre (0 to 2), edited by moving them; -1 for a channel. */
         int point = -1;
+        /** A skinCluster the lead is bound to: a heading with no rows under it, label its mesh or "No weights". */
+        bool binding = false;
     };
     /** A row that is a node's plug: not a header and not the components' centre. */
     static bool isChannel(const Row& r) { return !r.header && r.point < 0; }

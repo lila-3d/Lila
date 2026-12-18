@@ -662,6 +662,46 @@ std::vector<Influence> influences(Graph& g, NodeId skin)
     return out;
 }
 
+std::vector<Binding> bindingsOf(Graph& g, NodeId joint)
+{
+    LILA_ZONE();
+
+    const Node* n = g.node(joint);
+    const int world = n ? n->type().attrIndex("worldMatrix") : -1;
+    std::vector<Binding> out;
+    if (world < 0)
+        return out;
+    for (const PlugRef& matrix : g.destinations({joint, world, -1}))
+    {
+        const auto* own = dynamic_cast<const SkinInfluenceNode*>(g.node(matrix.node));
+        if (!own || matrix.attr != SkinInfluenceNode::kMatrix)
+            continue;
+        // Down the chain of influences to the skinCluster its last link feeds.
+        const SkinClusterNode* cluster = nullptr;
+        NodeId link = matrix.node;
+        for (int guard = 0; guard < 4096 && !cluster; ++guard)
+        {
+            const auto next = g.destinations({link, SkinInfluenceNode::kLink, -1});
+            if (next.empty())
+                break;
+            link = next.front().node;
+            cluster = dynamic_cast<const SkinClusterNode*>(g.node(link));
+        }
+        if (!cluster)
+            continue;
+        Binding b{cluster->id(), meshOf(g, cluster->id())};
+        if (const auto w = std::dynamic_pointer_cast<const SkinWeights>(cluster->as<DataPtr>(SkinClusterNode::kWeights)))
+        {
+            const uint32_t index = uint32_t(std::max<int64_t>(0, own->as<int64_t>(SkinInfluenceNode::kIndex)));
+            for (size_t k = 0; k < w->influences.size() && !b.weighted; ++k)
+                b.weighted = w->influences[k] == index && w->weights[k] > 0.0f;
+        }
+        out.push_back(b);
+    }
+    std::sort(out.begin(), out.end(), [&](const Binding& a, const Binding& b) { return g.node(a.skin)->name() < g.node(b.skin)->name(); });
+    return out;
+}
+
 int64_t indexOf(const std::vector<Influence>& infs, const std::string& joint)
 {
     for (const Influence& i : infs)

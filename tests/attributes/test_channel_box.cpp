@@ -3,6 +3,7 @@
 #include "ops/Command.h"
 #include "scene/Graph.h"
 #include "scene/Morphs.h"
+#include "scene/Skin.h"
 #include "ui/AttrView.h"
 #include "ui/ChannelBox.h"
 
@@ -289,4 +290,37 @@ TEST_CASE("Channel Box: a morph heading renames in place; weights scrub within t
     Graph::current().setValue({target, morphs::kSliderMin, -1}, -1.0);
     drag(-80);
     CHECK(weight() == doctest::Approx(-1.0));
+}
+
+TEST_CASE("Channel Box: a joint lists the skinClusters it is bound to, and which it has no weight in")
+{
+    cbCmd("newScene");
+    cbCmd("polyCube", {{"name", "body"}});
+    cbCmd("select", {{"clear", true}});
+    const std::string used = cbCmd("joint", {{"name", "used"}}).get<std::string>();
+    cbCmd("select", {{"clear", true}});
+    const std::string spare = cbCmd("joint", {{"name", "spare"}}).get<std::string>();
+    cbCmd("select", {{"clear", true}});
+    const std::string loose = cbCmd("joint", {{"name", "loose"}}).get<std::string>();
+    cbCmd("skinCluster", {{"args", {used, "body"}}});
+    Graph& g = Graph::current();
+    const NodeId skin = skin::find(g, g.find("body")->id());
+    REQUIRE(skin != kNoNode);
+    skin::addInfluence(g, skin, g.find(spare)->id());
+    const QString name = QString::fromStdString(g.node(skin)->name());
+
+    av::setLead(kNoNode);
+    ui::ChannelBox box;
+    box.resize(300, 900);
+    box.show();
+    auto* table = box.findChild<QTableWidget*>();
+    auto detail = [&](const std::string& joint) {
+        cbCmd("select", {{"args", {joint}}});
+        cbSettle();
+        const int r = rowOf(table, name);
+        return r < 0 ? QString("none") : table->item(r, 1)->text();
+    };
+    CHECK(detail(used) == "body");
+    CHECK(detail(spare) == "No weights");
+    CHECK(detail(loose) == "none");
 }
