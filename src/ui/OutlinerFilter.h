@@ -27,7 +27,8 @@ LILA_UI_API int fuzzyScore(std::string_view pattern, std::string_view text);
  * match. A term with `* ? [` is a glob over the whole name, otherwise a substring of it; a term containing `|`
  * matches the full DAG path instead. `!term` excludes what it matches. `type:mesh` keeps nodes of that type or a type
  * derived from it (globs allowed, several are alternatives), `!type:` excludes. Matching ignores case. In regex mode
- * each term is an ECMAScript regex searched in the name, or in the full path when it contains `\|`.
+ * each term is an ECMAScript regex searched in the name, or in the full path when it contains `\|`. filterRows also
+ * searches an object's note where it searches the name.
  */
 class LILA_UI_API Filter
 {
@@ -47,10 +48,10 @@ public:
     const std::string& error() const { return mError; }
 
     /** 0 when the node is filtered out, else a rank: whole-name matches over prefixes over substrings over fuzzy. */
-    int score(std::string_view name, std::string_view fullPath, const scene::NodeType* type) const;
-    bool matches(std::string_view name, std::string_view fullPath, const scene::NodeType* type) const
+    int score(std::string_view name, std::string_view fullPath, const scene::NodeType* type, std::string_view note = {}) const;
+    bool matches(std::string_view name, std::string_view fullPath, const scene::NodeType* type, std::string_view note = {}) const
     {
-        return score(name, fullPath, type) > 0;
+        return score(name, fullPath, type, note) > 0;
     }
 
 private:

@@ -8,6 +8,7 @@
 #include "ui/DrivePopover.h"
 #include "ui/DocsUi.h"
 #include "core/PrefStore.h"
+#include "scene/ObjectNotes.h"
 #include "scene/AttrComponents.h"
 
 #include "ops/Command.h"
@@ -2418,7 +2419,8 @@ void AttributeEditor::rebuild()
         };
         // The schema list itself stays out: each schema is its section, and removing the section removes it.
         const int schemaList = n->type().attrIndex("usdApiSchemas");
-        auto shownExtra = [&](const scene::AttrDef& def) { return (def.flags & scene::AttrUser) && def.name != "usdApiSchemas"; };
+        auto shownExtra = [&](const scene::AttrDef& def) { return (def.flags & scene::AttrUser) && def.name != "usdApiSchemas" &&
+                                                                  !(def.name == scene::objectNotes::kAttr && (def.flags & scene::AttrHidden)); };
         for (const scene::AttrDef& def : n->type().attrs)
             if (shownExtra(def))
                 addCategory(keyOf(def.category));

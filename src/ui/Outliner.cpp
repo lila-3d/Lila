@@ -13,6 +13,7 @@
 #include "scene/Instancing.h"
 #include "scene/Isolation.h"
 #include "scene/Light.h"
+#include "scene/ObjectNotes.h"
 #include "scene/ObjectSets.h"
 #include "ui/AchievementRules.h"
 #include "ui/Actions.h"
@@ -74,6 +75,8 @@ constexpr int kIssueRole = Qt::UserRole + 9;     // worst own issue: severity * 
 constexpr int kIssueCountRole = Qt::UserRole + 10;
 constexpr int kLeftOutRole = Qt::UserRole + 11; // visible, but outside the active view's isolation
 
+constexpr int kNoteRole = Qt::UserRole + 12;    // the object's note
+
 constexpr int kOutlinerRowHeight = 24;
 constexpr int kStateIcon = 16;
 constexpr int kStatePad = 6;
@@ -85,7 +88,7 @@ QRect stateIconRect(const QRect& row, int slot)
     return QRect(row.right() - kStatePad - kStateIcon + 1 - slot * kStateStep, row.top() + (row.height() - kStateIcon) / 2, kStateIcon, kStateIcon);
 }
 
-/** Rows 24 px tall; the issue badge with its count, then the state icons, at the row's right edge. */
+/** Rows 24 px tall; the note after the name, then the issue badge with its count and the state icons at the right edge. */
 class OutlinerRowDelegate : public QStyledItemDelegate
 {
 public:
@@ -102,7 +105,8 @@ public:
     {
         const uint32_t states = index.data(kStatesRole).toUInt();
         const int issue = index.data(kIssueRole).isValid() ? index.data(kIssueRole).toInt() : -1;
-        if (states == 0 && issue < 0)
+        const QString note = index.data(kNoteRole).toString().simplified();
+        if (states == 0 && issue < 0 && note.isEmpty())
             return QStyledItemDelegate::paint(painter, option, index);
 
         QStyleOptionViewItem full(option);
@@ -129,6 +133,8 @@ public:
         QStyledItemDelegate::paint(painter, opt, index);
 
         painter->save();
+        if (!note.isEmpty())
+            paintNote(painter, full, right, note);
         if (issue >= 0)
         {
             const auto sev = scene::diagnostics::Severity(issue / 2);
@@ -149,6 +155,31 @@ public:
     }
 
 private:
+    /** The note, dimmed, in the space between the name and right. */
+    static void paintNote(QPainter* painter, const QStyleOptionViewItem& full, int right, const QString& note)
+    {
+        const QStyle* style = full.widget ? full.widget->style() : QApplication::style();
+        const QRect text = style->subElementRect(QStyle::SE_ItemViewItemText, &full, full.widget);
+        const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, &full, full.widget) + 1;
+        const int left = text.left() + margin + QFontMetrics(full.font).horizontalAdvance(full.text) + 10;
+        QFont font = full.font;
+        font.setItalic(false);
+        const QFontMetrics fm(font);
+        const int width = right - left;
+        if (width < fm.horizontalAdvance(QStringLiteral("...")) * 2)
+            return;
+        painter->setFont(font);
+        QColor color = themeColor("dimText");
+        if (full.state & QStyle::State_Selected)
+        {
+            color = full.palette.color(QPalette::HighlightedText);
+            color.setAlphaF(0.7f);
+        }
+        painter->setPen(color);
+        painter->drawText(QRect(left, full.rect.top(), width, full.rect.height()), Qt::AlignLeft | Qt::AlignVCenter,
+                          fm.elidedText(note, Qt::ElideRight, width));
+    }
+
     /** An icon whose state is off shows only under the cursor, except the eye, unless Always Show Icons is on. */
     static void paintStates(QPainter* painter, const QStyleOptionViewItem& option, uint32_t states, const std::vector<int>& slots, bool leftOut)
     {
@@ -351,6 +382,24 @@ void copyToClipboard(bool fullPath)
         QApplication::clipboard()->setText(lines.join('\n'));
 }
 
+/** Asks for the selected objects' note, starting from the first one's; an empty text removes it. */
+void editNote()
+{
+    scene::Graph& g = scene::Graph::current();
+    std::vector<scene::NodeId> ids;
+    for (scene::NodeId id : g.selection())
+        if (const scene::Node* n = g.node(id); n && !n->referenceId())
+            ids.push_back(id);
+    if (ids.empty())
+        return log::warn("Note: select an object that isn't referenced");
+    const QString was = QString::fromStdString(scene::objectNotes::of(*g.node(ids.front())));
+    const json args = namesOf(ids);
+    bool ok = false;
+    const QString text = QInputDialog::getText(QApplication::activeWindow(), "Note", "Note", QLineEdit::Normal, was, &ok).trimmed();
+    if (ok)
+        runUi("note", {{"args", args}, {"text", text.toStdString()}});
+}
+
 void registerOutlinerActions()
 {
     if (actions::find("outliner.revealSelected"))
@@ -365,6 +414,9 @@ void registerOutlinerActions()
                   "Expands the outliner down to the selected objects and scrolls to them (F over the outliner)."});
     actions::add({"outliner.rename", "Rename", "Outliner", onOutliner(&Outliner::renameSelected), nullptr,
                   "Edits the selected object's name in place in the outliner."});
+    actions::add({"outliner.note", "Note...", "Outliner", editNote, nullptr,
+                  "Sets the note shown beside the selected objects' names in the outliner. Clear it to remove the note.",
+                  "note(text=\"weapon\")"});
     actions::add({"outliner.expandAll", "Expand All", "Outliner", onOutliner(&Outliner::expandEverything), nullptr,
                   "Opens every row of the outliner."});
     actions::add({"outliner.collapseAll", "Collapse All", "Outliner", onOutliner(&Outliner::collapseEverything), nullptr,
@@ -1179,11 +1231,15 @@ void Outliner::restyle(const std::unordered_set<scene::NodeId>* only)
         const bool leftOut = iso && !iso->shows(id) && n->type().dag;
         if (leftOut)
             style += "/l";
+        const QString note = QString::fromStdString(scene::objectNotes::of(*n));
+        if (!note.isEmpty())
+            style += "/n" + note;
         if (item->data(0, kStyleRole).toString() == style)
             continue;
         item->setData(0, kStyleRole, style);
         item->setData(0, kStatesRole, states);
         item->setData(0, kLeftOutRole, leftOut && !hidden);
+        item->setData(0, kNoteRole, note);
         item->setData(0, kIssueRole, marks.own ? QVariant(int(marks.own->severity) * 2 + (marks.own->blocking ? 1 : 0)) : QVariant());
         item->setData(0, kIssueCountRole, rowIssues ? int(rowIssues->size()) : 0);
         RowIssues iconMarks = marks;
@@ -1204,6 +1260,8 @@ void Outliner::restyle(const std::unordered_set<scene::NodeId>* only)
             item->setToolTip(0, QString::fromStdString(g.fullPath(id) + "\n" + n->type().name + (doc.empty() ? "" : "\n" + doc) +
                                                        (flagged ? "\nPlaceholder: no light extension renders this light." : "")));
         }
+        if (!note.isEmpty())
+            item->setToolTip(0, item->toolTip(0) + "\n\n" + note);
         if (leftOut && !hidden)
             item->setToolTip(0, item->toolTip(0) + "\nLeft out of Isolate Select in the active view.");
         if (rowIssues)
@@ -1465,6 +1523,10 @@ void Outliner::showContextMenu(const QPoint& pos)
         menu.addAction(icon("history"), "Bring Back from History...", [] { bringBack::open(); });
     menu.addSeparator();
     item("outliner.rename", targets.size() == 1 && clickedItem && (clickedItem->flags() & Qt::ItemIsEditable));
+    item("outliner.note", std::any_of(targets.begin(), targets.end(), [&](scene::NodeId id) {
+             const scene::Node* n = g.node(id);
+             return n && !n->referenceId();
+         }));
     item("edit.duplicate", any);
     item("edit.instance", anyMesh);
     if (anyShared)

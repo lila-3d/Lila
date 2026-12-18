@@ -37,6 +37,7 @@ lila_module(lila_scene Scene
     Duplicate.cpp
     DisplayLayers.cpp
     ObjectDisplay.cpp ObjectDisplay.h
+    ObjectNotes.cpp ObjectNotes.h
     EditSkeleton.cpp
     ExtrudeModifier.cpp ExtrudeModifier.h
     SplitRingsModifier.cpp SplitRingsModifier.h

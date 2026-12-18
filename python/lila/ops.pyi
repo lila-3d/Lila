@@ -6854,6 +6854,14 @@ def normalizeWeights(*objects: Any, vertices: Sequence[Any] | None = None, v: Se
         vertices: Point ids. Defaults to the selected vertices, else all. Short form v.
     """
 
+def note(*objects: Any, text: str | None = None, t: str | None = None) -> Any:
+    """Set or read the note on objects, shown beside their names in the outliner and saved with the scene. Without text, returns each object's note. An empty text removes it. Referenced objects can't take one.
+
+    Args:
+        objects: objects.
+        text: The note. Example: `note("root", text="weapon")`. Short form t.
+    """
+
 def objExists(*objects: Any) -> Any:
     """True if a node with this name or path exists.
 

@@ -201,6 +201,30 @@ TEST_CASE("outliner state icons: a click flips one state, on the whole selection
     CHECK(style(outlinerRow(o, "c")) == "crosshair");
 }
 
+TEST_CASE("outliner notes: a note draws beside the name and shows in the tooltip")
+{
+    run("newScene");
+    run("spaceLocator", {{"name", "a"}});
+    run("select", {{"clear", true}});
+    ui::Outliner o;
+    o.resize(300, 200);
+    o.show();
+    QApplication::processEvents();
+    const auto rowImage = [&] { return o.viewport()->grab(o.visualItemRect(outlinerRow(o, "a"))).toImage(); };
+
+    run("note", {{"args", {"a"}}, {"text", "weapon"}});
+    QApplication::processEvents();
+    CHECK(outlinerRow(o, "a")->toolTip(0).contains("weapon"));
+    const QImage noted = rowImage();
+    if (const QByteArray dir = qgetenv("LILA_TEST_SHOTS"); !dir.isEmpty())
+        noted.save(QString::fromLocal8Bit(dir) + "/note.png");
+
+    run("note", {{"args", {"a"}}, {"text", ""}});
+    QApplication::processEvents();
+    CHECK_FALSE(outlinerRow(o, "a")->toolTip(0).contains("weapon"));
+    CHECK(rowImage() != noted);
+}
+
 TEST_CASE("outliner state icons: Always Show Icons draws off icons on rows the cursor isn't over")
 {
     run("newScene");

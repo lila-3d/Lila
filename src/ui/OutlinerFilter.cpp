@@ -2,6 +2,7 @@
 
 #include "core/Profile.h"
 #include "scene/Node.h"
+#include "scene/ObjectNotes.h"
 #include "ui/TokenCompleter.h"
 
 #include <algorithm>
@@ -241,8 +242,9 @@ int Filter::termScore(const Term& t, std::string_view name, std::string_view pat
     return 0;
 }
 
-int Filter::score(std::string_view name, std::string_view fullPath, const scene::NodeType* type) const
+int Filter::score(std::string_view name, std::string_view fullPath, const scene::NodeType* type, std::string_view note) const
 {
+    auto noteScore = [&](const Term& t) { return note.empty() || t.onPath ? 0 : termScore(t, note, fullPath); };
     if (!valid())
         return 1;
     if (!mType.empty() && !typeMatches(type, mType))
@@ -253,14 +255,14 @@ int Filter::score(std::string_view name, std::string_view fullPath, const scene:
         if (typeMatches(type, p))
             return 0;
     for (const Term& t : mExclude)
-        if (termScore(t, name, fullPath))
+        if (termScore(t, name, fullPath) || noteScore(t))
             return 0;
     if (mInclude.empty())
         return 1;
     int best = 0;
     for (const Term& t : mInclude)
     {
-        int s = termScore(t, name, fullPath);
+        int s = std::max(termScore(t, name, fullPath), noteScore(t));
         if (!s && mFuzzy && !t.glob && !t.re)
             s = fuzzyScore(t.text, t.onPath ? fullPath : name);
         best = std::max(best, s);
@@ -293,7 +295,7 @@ FilterRows filterRows(const scene::Graph& g, const Filter& f)
     for (scene::NodeId id : hierarchyNodes(g))
     {
         const scene::Node* n = g.node(id);
-        if (f.matches(n->name(), g.fullPath(id), &n->type()))
+        if (f.matches(n->name(), g.fullPath(id), &n->type(), scene::objectNotes::of(*n)))
             rows.matched.insert(id);
     }
     for (scene::NodeId id : rows.matched)
