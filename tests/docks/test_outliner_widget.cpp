@@ -14,7 +14,9 @@
 #include "ui/Theme.h"
 
 #include <QApplication>
+#include <QDragEnterEvent>
 #include <QMenu>
+#include <QMimeData>
 #include <QMouseEvent>
 
 using namespace lila;
@@ -317,4 +319,121 @@ TEST_CASE("outliner states: a menu-only state shows its icon on rows where it is
     for (const char* want : {"Visible", "Locked", "Lock Without Children", "Template", "Isolated", "Bounding Box", "Rendering", "Display Layer"})
         CHECK_MESSAGE(labels.contains(want), want);
     CHECK_FALSE(labels.contains("Smooth Preview"));
+}
+
+TEST_CASE("outliner: a row dragged into a second outliner is parented there")
+{
+    mainq::init();
+    ops::registerBuiltins();
+    scene::types::registerBuiltins();
+    scene::registerCommands();
+
+    run("newScene");
+    run("group", {{"empty", true}, {"name", "grp"}});
+    run("spaceLocator", {{"name", "inside"}});
+    run("parent", {{"args", {"inside", "grp"}}});
+    run("spaceLocator", {{"name", "loc"}});
+    run("spaceLocator", {{"name", "filler0"}});
+
+    ui::Outliner from, to;
+    for (ui::Outliner* o : {&from, &to})
+    {
+        o->resize(300, 300);
+        o->show();
+    }
+    QApplication::processEvents();
+    REQUIRE(outlinerRow(from, "loc"));
+    REQUIRE(outlinerRow(to, "grp"));
+    from.collapseEverything();
+    to.collapseEverything();
+
+    const QPoint press = from.visualItemRect(outlinerRow(from, "loc")).center();
+    const QPoint drop = to.visualItemRect(outlinerRow(to, "grp")).center();
+    std::unique_ptr<QMimeData> mime(from.model()->mimeData({from.model()->index(0, 0)}));
+
+    // Nothing is being moved yet, so a foreign drag is turned away.
+    QDragEnterEvent foreign(drop, Qt::MoveAction, mime.get(), Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(to.viewport(), &foreign);
+    CHECK_FALSE(foreign.isAccepted());
+
+    QMouseEvent down(QEvent::MouseButtonPress, QPointF(press), from.viewport()->mapToGlobal(QPointF(press)), Qt::MiddleButton, Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(from.viewport(), &down);
+    QDragEnterEvent enter(drop, Qt::MoveAction, mime.get(), Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(to.viewport(), &enter);
+    CHECK(enter.isAccepted());
+    QDragMoveEvent move(drop, Qt::MoveAction, mime.get(), Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(to.viewport(), &move);
+    CHECK(move.isAccepted());
+    QDropEvent dropped(QPointF(drop), Qt::MoveAction, mime.get(), Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(to.viewport(), &dropped);
+    QMouseEvent up(QEvent::MouseButtonRelease, QPointF(press), from.viewport()->mapToGlobal(QPointF(press)), Qt::MiddleButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(from.viewport(), &up);
+    QApplication::processEvents();
+
+    for (ui::Outliner* o : {&from, &to})
+    {
+        QTreeWidgetItem* loc = outlinerRow(*o, "loc");
+        REQUIRE(loc);
+        REQUIRE(loc->parent());
+        CHECK(loc->parent()->text(0) == "grp");
+        CHECK_FALSE(loc->parent()->isExpanded());
+    }
+
+    // Parenting any other way still opens the new parent.
+    run("parent", {{"args", {"filler0", "grp"}}});
+    QApplication::processEvents();
+    CHECK(outlinerRow(to, "grp")->isExpanded());
+}
+
+TEST_CASE("outliner: dropping rows one by one on a group in a second outliner leaves both views in place")
+{
+    mainq::init();
+    ops::registerBuiltins();
+    scene::types::registerBuiltins();
+    scene::registerCommands();
+
+    run("newScene");
+    for (int i = 0; i < 60; ++i)
+        run("spaceLocator", {{"name", "row" + std::to_string(i)}});
+    run("group", {{"empty", true}, {"name", "grp"}});
+    for (int i = 0; i < 40; ++i)
+        run("spaceLocator", {{"name", "after" + std::to_string(i)}});
+
+    ui::Outliner from, to;
+    for (ui::Outliner* o : {&from, &to})
+    {
+        o->resize(300, 300);
+        o->show();
+    }
+    QApplication::processEvents();
+    from.scrollToItem(outlinerRow(from, "row10"), QAbstractItemView::PositionAtTop);
+    to.scrollToItem(outlinerRow(to, "grp"), QAbstractItemView::PositionAtCenter);
+
+    auto top = [](ui::Outliner& o, const char* name) { return o.visualItemRect(outlinerRow(o, name)).top(); };
+    const int fromTop = top(from, "row10"), toTop = top(to, "grp");
+    for (const char* name : {"row12", "row13", "row2", "row14"})
+    {
+        CAPTURE(name);
+        const QPoint press = from.visualItemRect(outlinerRow(from, name)).center();
+        const QPoint drop = to.visualItemRect(outlinerRow(to, "grp")).center();
+        std::unique_ptr<QMimeData> mime(from.model()->mimeData({from.model()->index(0, 0)}));
+        QMouseEvent down(QEvent::MouseButtonPress, QPointF(press), from.viewport()->mapToGlobal(QPointF(press)), Qt::MiddleButton, Qt::MiddleButton, Qt::NoModifier);
+        QApplication::sendEvent(from.viewport(), &down);
+        QDragEnterEvent enter(drop, Qt::MoveAction, mime.get(), Qt::MiddleButton, Qt::NoModifier);
+        QApplication::sendEvent(to.viewport(), &enter);
+        QDragMoveEvent move(drop, Qt::MoveAction, mime.get(), Qt::MiddleButton, Qt::NoModifier);
+        QApplication::sendEvent(to.viewport(), &move);
+        QDropEvent dropped(QPointF(drop), Qt::MoveAction, mime.get(), Qt::MiddleButton, Qt::NoModifier);
+        QApplication::sendEvent(to.viewport(), &dropped);
+        QMouseEvent up(QEvent::MouseButtonRelease, QPointF(press), from.viewport()->mapToGlobal(QPointF(press)), Qt::MiddleButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(from.viewport(), &up);
+        QApplication::processEvents();
+
+        REQUIRE(outlinerRow(to, name)->parent());
+        CHECK(outlinerRow(to, name)->parent()->text(0) == "grp");
+        CHECK_FALSE(outlinerRow(from, "grp")->isExpanded());
+        CHECK_FALSE(outlinerRow(to, "grp")->isExpanded());
+        CHECK(top(from, "row10") == fromTop);
+        CHECK(top(to, "grp") == toTop);
+    }
 }

@@ -559,7 +559,7 @@ Outliner::Outliner(QWidget* parent) : QTreeWidget(parent)
     deletion::claimScene(this);
     Hotkeys::passThrough(this);
     // Drops land through dropEvent; drags start only from MMB (startMove), so an LMB drag selects instead.
-    setDragDropMode(QAbstractItemView::InternalMove);
+    setDragDropMode(QAbstractItemView::DragDrop);
     setDragEnabled(false);
     setDefaultDropAction(Qt::MoveAction);
     setContextMenuPolicy(Qt::CustomContextMenu);
@@ -661,12 +661,25 @@ Outliner::~Outliner()
     ops::removeExecuteListener(mExecListener);
 }
 
+std::vector<scene::NodeId> Outliner::sMoving;
+
+void Outliner::dragEnterEvent(QDragEnterEvent* e)
+{
+    if (sMoving.empty())
+        return e->ignore();
+    QTreeWidget::dragEnterEvent(e);
+}
+
 void Outliner::dropEvent(QDropEvent* e)
 {
+    const DropIndicatorPosition indicator = dropIndicatorPosition();
+    // Ends the view's drag state, which hides the drop line.
+    QDragLeaveEvent leave;
+    QTreeWidget::dragLeaveEvent(&leave);
     e->setDropAction(Qt::IgnoreAction);
     e->accept();
     scene::Graph& g = scene::Graph::current();
-    std::vector<scene::NodeId> moved = mMoving;
+    std::vector<scene::NodeId> moved = sMoving;
     std::erase_if(moved, [&](scene::NodeId id) { return !g.node(id); });
     if (moved.empty())
         return;
@@ -683,7 +696,7 @@ void Outliner::dropEvent(QDropEvent* e)
         return;
     }
     scene::NodeId targetId = target ? scene::NodeId(target->data(0, kIdRole).toULongLong()) : scene::kNoNode;
-    DropIndicatorPosition where = targetId != scene::kNoNode ? dropIndicatorPosition() : OnViewport;
+    DropIndicatorPosition where = targetId != scene::kNoNode ? indicator : OnViewport;
     scene::NodeId parent = scene::kNoNode;
     scene::NodeId anchor = scene::kNoNode; // the sibling the moved rows go in front of; none = the end
     bool place = true;
@@ -722,7 +735,12 @@ void Outliner::dropEvent(QDropEvent* e)
     if (place)
         call["index"] = outliner::dropIndex(parent == scene::kNoNode ? g.roots() : g.children(parent), moved, anchor);
     runUi("parent", call);
-    scheduleRebuild();
+    mDropRow = targetId;
+    for (Outliner* o : gOutliners)
+    {
+        o->mDropped = true;
+        o->scheduleRebuild();
+    }
 }
 
 void Outliner::keyPressEvent(QKeyEvent* e)
@@ -832,11 +850,11 @@ void Outliner::mousePressEvent(QMouseEvent* e)
     }
     if (e->button() == Qt::MiddleButton)
     {
-        mMoving.clear();
+        sMoving.clear();
         mMovePress = e->position().toPoint();
         if (QTreeWidgetItem* item = itemAt(mMovePress))
             if (scene::NodeId id = item->data(0, kIdRole).toULongLong())
-                mMoving = outliner::menuTargets(id, selectedIds());
+                sMoving = outliner::menuTargets(id, selectedIds());
         e->accept();
         return;
     }
@@ -854,7 +872,7 @@ void Outliner::mouseMoveEvent(QMouseEvent* e)
             mStateDrag.reset();
         return e->accept();
     }
-    if (!mMoving.empty() && (e->buttons() & Qt::MiddleButton))
+    if (!sMoving.empty() && (e->buttons() & Qt::MiddleButton))
     {
         if ((e->position().toPoint() - mMovePress).manhattanLength() >= QApplication::startDragDistance())
             startMove();
@@ -873,7 +891,7 @@ void Outliner::mouseReleaseEvent(QMouseEvent* e)
     }
     if (e->button() == Qt::MiddleButton)
     {
-        mMoving.clear();
+        sMoving.clear();
         e->accept();
         return;
     }
@@ -897,13 +915,13 @@ void Outliner::startMove()
     QStringList names;
     for (QTreeWidgetItemIterator it(this); *it; ++it)
         if (scene::NodeId id = (*it)->data(0, kIdRole).toULongLong();
-            id && std::find(mMoving.begin(), mMoving.end(), id) != mMoving.end())
+            id && std::find(sMoving.begin(), sMoving.end(), id) != sMoving.end())
         {
             rows.push_back(id);
             indexes << indexFromItem(*it);
             names << (*it)->text(0);
         }
-    mMoving = rows;
+    sMoving = rows;
     if (rows.empty())
         return;
     auto* drag = new QDrag(this);
@@ -916,8 +934,12 @@ void Outliner::startMove()
     drag->setMimeData(mime);
     drag->setPixmap(movePixmap(names, font(), palette(), devicePixelRatioF()));
     drag->setHotSpot(QPoint(-12, -4));
+    const int scroll = verticalScrollBar()->value();
     drag->exec(Qt::MoveAction | Qt::LinkAction, Qt::MoveAction);
-    mMoving.clear();
+    // Dragging out past an edge auto-scrolls the rows on the way.
+    if (drag->target() != viewport())
+        verticalScrollBar()->setValue(scroll);
+    sMoving.clear();
 }
 
 void Outliner::scheduleRebuild()
@@ -984,7 +1006,9 @@ void Outliner::rebuild()
     mSyncing = true;
     scene::Graph& g = scene::Graph::current();
     const int scroll = verticalScrollBar()->value();
-    // Selected rows that moved to another parent get revealed once the tree is back.
+    const std::vector<RowPlace> inView = rowsInView(std::exchange(mDropRow, scene::kNoNode));
+    // Selected rows that moved to another parent get revealed once the tree is back, unless they were dropped there.
+    const bool dropped = std::exchange(mDropped, false);
     std::vector<scene::NodeId> moved;
     for (scene::NodeId id : g.selection())
         if (auto it = mItems.find(id); it != mItems.end())
@@ -1044,9 +1068,42 @@ void Outliner::rebuild()
     mSyncing = false;
     restyle();
     syncSelectionFromScene();
-    verticalScrollBar()->setValue(scroll);
-    if (!moved.empty())
+    restoreView(inView, scroll);
+    if (!moved.empty() && !dropped)
         reveal(moved);
+}
+
+std::vector<Outliner::RowPlace> Outliner::rowsInView(scene::NodeId first) const
+{
+    std::vector<RowPlace> rows;
+    for (QTreeWidgetItem* item = itemAt(0, 0); item; item = itemBelow(item))
+    {
+        const int top = visualItemRect(item).top();
+        if (top >= viewport()->height())
+            break;
+        if (const scene::NodeId id = item->data(0, kIdRole).toULongLong())
+            rows.insert(id == first ? rows.begin() : rows.end(), {id, top});
+    }
+    return rows;
+}
+
+void Outliner::restoreView(const std::vector<RowPlace>& rows, int scroll)
+{
+    verticalScrollBar()->setValue(scroll);
+    // At the very top it stays there, so a row added first is seen.
+    if (scroll == 0)
+        return;
+    for (const RowPlace& row : rows)
+    {
+        auto it = mItems.find(row.id);
+        const QRect now = it == mItems.end() ? QRect() : visualItemRect(it->second);
+        if (now.isEmpty())
+            continue;
+        const int shift = now.top() - row.top;
+        const int step = verticalScrollMode() == ScrollPerPixel ? shift : shift / now.height();
+        verticalScrollBar()->setValue(verticalScrollBar()->value() + step);
+        return;
+    }
 }
 
 void Outliner::addSetRows()
