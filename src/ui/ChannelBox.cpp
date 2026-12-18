@@ -674,6 +674,13 @@ ChannelBox::ChannelBox(QWidget* parent) : QWidget(parent)
     mTable->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(mTable, &QTableWidget::customContextMenuRequested, this, [this](QPoint pos) {
         QModelIndex idx = mTable->indexAt(pos);
+        if (idx.isValid() && isNodeHeader(idx.row()))
+        {
+            QMenu menu(this);
+            menu.addAction(icon("pencil"), "Rename", [this, row = idx.row()] { editHeaderName(row); });
+            menu.exec(mTable->viewport()->mapToGlobal(pos));
+            return;
+        }
         if (!idx.isValid() || idx.column() != 0 || idx.row() >= int(mRows.size()) || !isChannel(mRows[idx.row()]))
             return;
         if (!mTable->item(idx.row(), 0)->isSelected())
@@ -1627,7 +1634,8 @@ void ChannelBox::refresh()
                 if (row.point >= 0)
                     head->setToolTip("The selected components. Their centre is in world space: type or drag a value to move them.");
                 else if (scene::Node* in = g.node(row.node))
-                    head->setToolTip(QString::fromStdString(in->type().name + (in->type().doc.empty() ? "" : "\n" + in->type().doc)));
+                    head->setToolTip(hintedTip(QString::fromStdString(in->type().name + (in->type().doc.empty() ? "" : "\n" + in->type().doc)),
+                                               in->referenceId() ? QString() : QString("Double-click to rename")));
                 mTable->setItem(r, 0, head);
                 mTable->setItem(r, 1, new QTableWidgetItem());
                 mTable->item(r, 1)->setFlags(Qt::NoItemFlags);
@@ -1730,8 +1738,53 @@ void ChannelBox::refresh()
     mUpdating = false;
 }
 
+bool ChannelBox::isNodeHeader(int row) const
+{
+    return row >= 0 && row < int(mRows.size()) && mRows[size_t(row)].header && mRows[size_t(row)].node != scene::kNoNode;
+}
+
+void ChannelBox::editHeaderName(int row)
+{
+    const scene::Node* n = isNodeHeader(row) ? Graph::current().node(mRows[size_t(row)].node) : nullptr;
+    if (!n || n->referenceId())
+        return;
+    // Editable only while the editor opens: a heading left editable would take hotkeys as typing.
+    QTableWidgetItem* head = mTable->item(row, 0);
+    mUpdating = true;
+    head->setFlags(Qt::ItemIsEnabled | Qt::ItemIsEditable);
+    mTable->editItem(head);
+    head->setFlags(Qt::ItemIsEnabled);
+    mUpdating = false;
+}
+
+void ChannelBox::renameFromHeader(int row, const std::string& name)
+{
+    const Row& r = mRows[size_t(row)];
+    // The heading shows the current name until the rename's refresh, so a refused one leaves it right.
+    mUpdating = true;
+    mTable->item(row, 0)->setText(QString::fromStdString(r.attr));
+    mUpdating = false;
+    const scene::Node* n = Graph::current().node(r.node);
+    if (!n || name.empty() || name == r.attr)
+        return;
+    try
+    {
+        ops::execute("rename", {{"args", {n->path(), name}}}, CallSource::UI);
+    }
+    catch (const CommandError& e)
+    {
+        log::error("{}", e.what());
+    }
+    scheduleRefresh();
+}
+
 void ChannelBox::commitCell(QTableWidgetItem* item)
 {
+    if (item->column() == 0 && isNodeHeader(item->row()))
+    {
+        renameFromHeader(item->row(), item->text().trimmed().toStdString());
+        return;
+    }
     if (item->column() != 1 || item->row() >= int(mRows.size()))
         return;
     // Apply the same text to every selected channel row, like Maya.
@@ -1847,6 +1900,11 @@ bool ChannelBox::eventFilter(QObject* obj, QEvent* e)
         if (me->button() == Qt::LeftButton)
         {
             QModelIndex idx = mTable->indexAt(me->position().toPoint());
+            if (idx.isValid() && isNodeHeader(idx.row()))
+            {
+                editHeaderName(idx.row());
+                return true;
+            }
             if (idx.isValid() && idx.row() < int(mRows.size()) && !mRows[idx.row()].header && mRows[idx.row()].type == scene::PlugType::Bool)
             {
                 toggleBool(idx.row());

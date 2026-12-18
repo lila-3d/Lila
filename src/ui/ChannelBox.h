@@ -85,6 +85,10 @@ private:
     void scheduleRefresh();
     void refresh();
     void commitCell(QTableWidgetItem* item);
+    /** A heading that names a node, which renames in place. */
+    bool isNodeHeader(int row) const;
+    void editHeaderName(int row);
+    void renameFromHeader(int row, const std::string& name);
     /** Applies a value (or expression) to every selected node that has the channel. */
     void apply(const Row& row, const QString& text);
     /** The objects value edits go to: the lead, or every selected one while Alt is held. */
