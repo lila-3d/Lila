@@ -1585,8 +1585,8 @@ void ViewportHeader::fillLightingMenu(QMenu* m)
 {
     m->setToolTipsVisible(true);
     const bool lilaDraws = viewportRenderers::selected(mView->hudPanel()) == viewportRenderers::kLila;
-    static constexpr const char* kModes[] = {"environment", "studio", "sculpt", "flat"};
-    static constexpr const char* kModeLabels[] = {"Environment", "Studio", "Sculpt", "Flat"};
+    static constexpr const char* kModes[] = {"environment", "sculpt", "studio", "flat"};
+    static constexpr const char* kModeLabels[] = {"Environment", "Form", "Studio", "Flat"};
     const std::string mode = PrefStore::get().value<std::string>("general", vd::kLighting, "environment");
 
     QWidget* holder = nullptr;
@@ -1614,7 +1614,7 @@ void ViewportHeader::fillLightingMenu(QMenu* m)
     QDoubleSpinBox* tilt = controls::valueField(0.0, 90.0, 0, QString(QChar(0x00B0)), holder);
     tilt->setSingleStep(5.0);
     setSpinDefault(tilt, vd::kDefaultRigTilt);
-    tilt->setToolTip("Sculpt lighting: how far the key light sits off your view. 0 lights from the camera, 90 grazes. "
+    tilt->setToolTip("Form lighting: how far the key light sits off your view. 0 lights from the camera, 90 grazes. "
                      "Shift+Alt+drag up or down in the viewport does the same.");
     tiltRow->addWidget(tilt, 1);
     connect(tilt, &QDoubleSpinBox::valueChanged, this, [](double v) { PrefStore::get().set("general", vd::kRigTilt, v); });
