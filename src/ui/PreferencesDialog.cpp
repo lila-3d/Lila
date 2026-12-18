@@ -1,5 +1,6 @@
 #include "ui/PreferencesDialog.h"
 #include "ui/BasicRenderer.h"
+#include "ui/AdjustLastOp.h"
 
 #include "ops/Command.h"
 #include "core/ExtensionContext.h"
@@ -1154,6 +1155,10 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         numberField(tools, "Rotate snap (degrees)", "/manipulator/rotateStep", 15.0, 0.1, 180.0, 1.0, 1);
         toggleField(tools, "Shift-drag clones and extrudes", "/manipulator/shiftClones", true);
         pageTip(tools, "Off, Shift-drag gives fine control. Y does while this is on.");
+        sectionHeader(tools, "Picking a Tool Finishes the Last Operation");
+        toggleField(tools, "Select", adjustLastOp::kSettleOnSelectPref, true);
+        toggleField(tools, "Move, Rotate, Scale", adjustLastOp::kSettleOnTransformPref, false);
+        pageTip(tools, "Like Esc, it ends a live extrude and closes the in-view popup.");
         sectionHeader(tools, "Whole Gizmo While Dragging");
         toggleField(tools, "Move", "/manipulator/wholeWhileDragging/move", false);
         toggleField(tools, "Rotate", "/manipulator/wholeWhileDragging/rotate", false);

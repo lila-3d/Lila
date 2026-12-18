@@ -1,6 +1,7 @@
 #include "ui/Tools.h"
 
 #include "ui/Actions.h"
+#include "ui/AdjustLastOp.h"
 #include "ui/ViewportTool.h"
 #include "ui/ViewportToast.h"
 #include "ui/GizmoMath.h"
@@ -189,6 +190,7 @@ void registerActions()
                           [t] {
                               // Picking a transform tool leaves any viewport tool (retopo draw, sculpt...), as in Maya.
                               viewportTools::set(nullptr);
+                              adjustLastOp::settle(t != Tool::Select);
                               if (t == current())
                               {
                                   ++gHandleResets;
