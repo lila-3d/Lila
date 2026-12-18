@@ -19,6 +19,7 @@
 #include "ui/NodeLookup.h"
 #include "ui/DockSidebar.h"
 #include "ui/Icons.h"
+#include "ui/MenuColumns.h"
 #include "ui/NumberExpr.h"
 #include "ui/ScrubGesture.h"
 #include "ui/SpinScrub.h"
@@ -124,6 +125,25 @@ std::map<std::string, QString>& iconTable()
         {"cage", "box"},               {"softMod", "focus-2"},            {"bendDeformer", "rainbow"},
         {"twistDeformer", "rotate-clockwise"}, {"taperDeformer", "triangle-inverted"}, {"squashDeformer", "arrows-vertical"},
         {"sineDeformer", "wave-sine"}, {"waveDeformer", "ripple"}, {"transferAttributes", "transfer"},
+        {"boolean", "layers-subtract"}, {"curveArray", "route-2"},     {"curveDeform", "route"},          {"extrude", "arrow-bar-up"},
+        {"surfaceFlow", "ripple"},     {"outline", "circle-dashed"},  {"blockBevel", "box-model-2"},     {"channel", "chisel"},
+        {"panelLayout", "layout-grid"}, {"plates", "layout-board-split"}, {"fasteners", "bolt"},        {"pattern", "texture"},
+        {"seamField", "needle-thread"}, {"edgeChip", "hammer"},       {"grunge", "spray"},               {"groundTint", "plant"},
+        {"hairUvs", "brush"},          {"proxyNormals", "sphere"},    {"textureLock", "lock"},           {"trimHotspot", "layout-board"},
+    };
+    return t;
+}
+
+/** Add Modifier menu sections, in menu order, each with its kinds. A kind in none of them goes under Other. */
+std::vector<std::pair<QString, std::vector<std::string>>>& categoryTable()
+{
+    static std::vector<std::pair<QString, std::vector<std::string>>> t = {
+        {"Edges", {"bevel", "autoBevel", "blockBevel", "debevel"}},
+        {"Shape", {"mirror", "array", "curveArray", "curveDeform", "surfaceFlow", "extrude", "solidify", "boolean", "outline"}},
+        {"Topology", {"subdivision", "decimate", "triangulate", "splitRings"}},
+        {"Detail", {"panelLayout", "plates", "fasteners", "pattern", "channel", "seamField"}},
+        {"Weathering", {"edgeChip", "grunge", "groundTint"}},
+        {"Normals and UVs", {"weightedNormals", "proxyNormals", "transferAttributes", "hairUvs", "textureLock", "trimHotspot"}},
     };
     return t;
 }
@@ -749,12 +769,35 @@ void setModifierIcon(const std::string& kindOrType, const QString& tablerName)
     iconTable()[kindOf(kindOrType)] = tablerName;
 }
 
+void setModifierCategory(const std::string& kindOrType, const QString& category)
+{
+    const std::string kind = kindOf(kindOrType);
+    auto& t = categoryTable();
+    for (auto& [title, kinds] : t)
+        std::erase(kinds, kind);
+    auto it = std::find_if(t.begin(), t.end(), [&](const auto& c) { return c.first == category; });
+    if (it == t.end())
+        it = t.insert(t.end(), {category, {}});
+    it->second.push_back(kind);
+}
+
+QString modifierCategory(const std::string& kindOrType)
+{
+    const std::string kind = kindOf(kindOrType);
+    for (const auto& [title, kinds] : categoryTable())
+        if (std::find(kinds.begin(), kinds.end(), kind) != kinds.end())
+            return title;
+    return "Other";
+}
+
 QString modifierIconName(const std::string& kindOrType)
 {
     auto& t = iconTable();
     auto it = t.find(kindOf(kindOrType));
     if (it != t.end())
         return it->second;
+    if (const scene::NodeType* type = scene::types::find(kindOf(kindOrType) + std::string(kSuffix)); type && !type->icon.empty())
+        return QString::fromStdString(type->icon);
     if (kindOrType.rfind("gn_", 0) == 0)
         return "topology-star-3";
     if (kindOrType.rfind("poly", 0) == 0)
@@ -1587,6 +1630,7 @@ void fillAddModifierMenu(QMenu* menu, bool stackRow)
 {
     constexpr const char* kRow = "lilaModifierRow";
     menu->setToolTipsVisible(true);
+    menu->setProperty(menuColumns::kMaxRowsProperty, 16);
     QObject::connect(menu, &QMenu::aboutToShow, menu, [menu, stackRow] {
         for (QAction* a : menu->actions())
             if (a->property(kRow).toBool())
@@ -1597,11 +1641,23 @@ void fillAddModifierMenu(QMenu* menu, bool stackRow)
             menu->insertAction(anchor, a);
             return a;
         };
-        if (!stackRow)
-            add(new QAction("Add", menu))->setSeparator(true);
-        bool any = false;
-        for (const std::string& kind : scene::modifiers::kinds())
+        const std::vector<std::string> all = scene::modifiers::kinds();
+        std::vector<std::pair<QString, std::vector<std::string>>> sections;
+        for (const auto& [title, kinds] : categoryTable())
+            sections.push_back({title, {}});
+        sections.push_back({"Other", {}});
+        for (const std::string& kind : all)
         {
+            const QString title = modifierCategory(kind);
+            auto it = std::find_if(sections.begin(), sections.end(), [&](const auto& c) { return c.first == title; });
+            it->second.push_back(kind);
+        }
+        bool any = false;
+        for (const auto& [title, kinds] : sections)
+        for (const std::string& kind : kinds)
+        {
+            if (&kind == &kinds.front())
+                add(new QAction(title, menu))->setSeparator(true);
             QAction* a = add(new QAction(icon(modifierIconName(kind)), spacedName(kind), menu));
             any = true;
             std::string id = "modifier." + kind;
@@ -1631,6 +1687,8 @@ void fillAddModifierMenu(QMenu* menu, bool stackRow)
         }
         if (!any)
             add(new QAction("No modifier kinds registered", menu))->setEnabled(false);
+        else if (!stackRow && anchor && !anchor->isSeparator())
+            add(new QAction(menu))->setSeparator(true);
         if (stackRow)
         {
             QAction* sep = add(new QAction(menu));

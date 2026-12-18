@@ -1,6 +1,9 @@
 #include "ui/Actions.h"
 #include "ui/IconBars.h"
+#include "ui/ModifierStack.h"
 #include "ui/Panels.h"
+
+#include "scene/Node.h"
 
 #include <string_view>
 #include <unordered_map>
@@ -416,23 +419,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"mesh.relaxKeepForm", "wave-sine"},
     {"mesh.reproject", "arrow-down-to-arc"},
     {"mesh.transferShape", "transfer"},
-    {"modifier.array", "grid-3x3"},
-    {"modifier.autoBevel", "border-corner-rounded"},
     {"mesh.debevel", "border-corner-square"},
-    {"modifier.bevel", "border-corner-rounded"},
-    {"modifier.boolean", "layers-subtract"},
-    {"modifier.curveArray", "route"},
-    {"modifier.curveDeform", "route"},
-    {"modifier.decimate", "chart-arrows-vertical"},
-    {"modifier.extrude", "arrow-bar-up"},
-    {"modifier.mirror", "flip-vertical"},
-    {"modifier.solidify", "box"},
-    {"modifier.splitRings", "separator-horizontal"},
-    {"modifier.subdivision", "grid-4x4"},
-    {"modifier.surfaceFlow", "ripple"},
-    {"modifier.transferAttributes", "transfer"},
-    {"modifier.triangulate", "triangle"},
-    {"modifier.weightedNormals", "arrow-up-from-arc"},
     {"window.modifierStack", "stack-front"},
     {"modifier.applyAll", "checks"},
     {"modifier.showExportMesh", "package-export"},
@@ -1126,6 +1113,8 @@ std::string iconFor(const std::string& id)
         if (!p->icon.empty() && (p->toggleAction.empty() ? "window." + p->id : p->toggleAction) == id)
             return p->icon;
     for (const iconBars::Item* item : iconBars::registry().allInOrder())
+    if (id.starts_with("modifier.") && scene::types::find(id.substr(9) + "Modifier"))
+        return modifierIconName(id.substr(9)).toStdString();
         if (item->action == id && !item->icon.empty())
             return item->icon;
     return {};
