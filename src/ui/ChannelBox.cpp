@@ -1375,6 +1375,7 @@ void ChannelBox::showSettings(QWidget* anchor)
     auto* speed = new QDoubleSpinBox(pop);
     speed->setObjectName("cbScrubSpeed");
     speed->setRange(0.01, 100.0);
+    setSpinDefault(speed, 1.0);
     speed->setDecimals(2);
     speed->setSingleStep(0.25);
     speed->setValue(attrView::scrubSpeed());
@@ -1434,6 +1435,7 @@ void ChannelBox::showSettings(QWidget* anchor)
     auto* places = new QSpinBox(pop);
     places->setObjectName("cbPrecision");
     places->setRange(0, 10);
+    setSpinDefault(places, 3);
     places->setValue(attrView::precision());
     places->setToolTip("Decimal places, shared with the Attribute Editor");
     connect(places, &QSpinBox::valueChanged, pop, [](int v) { attrView::setPrecision(v); });

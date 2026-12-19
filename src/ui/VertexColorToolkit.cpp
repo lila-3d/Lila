@@ -19,6 +19,7 @@
 #include "ui/UiCommands.h"
 #include "ui/ViewportDisplay.h"
 #include "vcolor/VertexColors.h"
+#include "ui/SpinScrub.h"
 
 #include <QApplication>
 #include <QComboBox>
@@ -270,6 +271,8 @@ QWidget* VertexColorToolkit::buildAdjust(QWidget* parent)
     auto field = [&](int i, double lo, double hi, const char* tip) {
         auto* f = controls::valueField(lo, hi, i == 1 ? 2 : 3, {}, box);
         f->setSingleStep(i == 1 ? 0.05 : 0.01);
+        const vcolor::Levels neutral;
+        setSpinDefault(f, std::array{neutral.inBlack, neutral.gamma, neutral.inWhite, neutral.outBlack, neutral.outWhite}[size_t(i)]);
         f->setToolTip(tip);
         connect(f, &QDoubleSpinBox::valueChanged, this, [this, i](double value) {
             vcolor::Levels& l = mGrade[size_t(mAdjustChannel->current())].levels;

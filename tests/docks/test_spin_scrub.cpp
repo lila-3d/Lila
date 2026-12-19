@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "ui/FlagFields.h"
 #include "ui/NumberExpr.h"
 #include "ui/ScrubGesture.h"
 #include "ui/SpinScrub.h"
@@ -173,6 +174,45 @@ TEST_CASE("a middle click resets a spin box, and moving the middle button up or 
     widgetMouse(box, QEvent::MouseButtonRelease, at + QPoint(20, -24), Qt::MiddleButton, Qt::NoButton);
     CHECK(box->value() == doctest::Approx(21.0));
     CHECK(QApplication::overrideCursor() == nullptr);
+}
+
+TEST_CASE("a middle click resets one axis of an option box's vector field, and its label all three")
+{
+    installScrubOnce();
+    lila::ops::options::Field f;
+    f.flag = "divisions";
+    f.label = "Divisions";
+    f.kind = lila::ops::options::FieldKind::Vec3;
+    f.defaultValue = {1, 2, 3};
+    f.editor = "whole";
+    QWidget panel;
+    lila::json sent;
+    lila::ui::FlagFieldWidgets w = lila::ui::makeFlagField(f, {7, 8, 9}, [&](const lila::json& v) { sent = v; }, &panel);
+    const QList<QDoubleSpinBox*> axes = w.field->findChildren<QDoubleSpinBox*>();
+    REQUIRE(axes.size() == 3);
+    CHECK(axes[0]->decimals() == 0);
+    clickField(axes[1], Qt::MiddleButton);
+    CHECK(sent == lila::json({7.0, 2.0, 9.0}));
+    clickField(w.label, Qt::MiddleButton);
+    CHECK(sent == lila::json({1.0, 2.0, 3.0}));
+}
+
+TEST_CASE("a reset and a drag end editing, for fields that apply only then")
+{
+    installScrubOnce();
+    QDoubleSpinBox box;
+    box.setRange(0.0, 100.0);
+    box.setValue(5.0);
+    lila::ui::setSpinDefault(&box, 1.0);
+    int finished = 0;
+    QObject::connect(&box, &QDoubleSpinBox::editingFinished, &box, [&] { ++finished; });
+    clickField(&box, Qt::MiddleButton);
+    CHECK(finished == 1);
+    clickField(&box, Qt::MiddleButton);
+    CHECK(finished == 1);
+    dragScrub(&box, Qt::LeftButton, 40);
+    CHECK(box.value() > 1.0);
+    CHECK(finished == 2);
 }
 
 TEST_CASE("a middle-drag scrub through the window lets the mouse go on release")

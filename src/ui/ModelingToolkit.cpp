@@ -10,6 +10,7 @@
 #include "ui/ToolkitLayout.h"
 #include "ui/Tools.h"
 #include "ui/UiCommon.h"
+#include "ui/SpinScrub.h"
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -197,10 +198,13 @@ QWidget* ModelingToolkit::moveSettings(QWidget* parent)
     mCustomAxis = controls::vectorField(mCustomAngles, -360.0, 360.0, 3, QStringLiteral("°"), box);
     mCustomAxis->setToolTip("Custom axis angles, in degrees. Used by the move and rotate manipulators when their axis is Custom.");
     for (QDoubleSpinBox* s : mCustomAngles)
+    {
+        setSpinDefault(s, 0.0);
         connect(s, &QDoubleSpinBox::valueChanged, this, [this] {
             PrefStore::get().set("general", "/manipulator/customAxis",
                                  json::array({mCustomAngles[0]->value(), mCustomAngles[1]->value(), mCustomAngles[2]->value()}));
         });
+    }
     grid->addWidget(new QLabel("Angles", box), 1, 0);
     grid->addWidget(mCustomAxis, 1, 1);
 

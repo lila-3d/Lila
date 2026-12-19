@@ -12,6 +12,7 @@
 #include "ui/FileDialog.h"
 #include "ui/UiCommands.h"
 #include "ui/UiCommon.h"
+#include "ui/SpinScrub.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -76,6 +77,7 @@ MeshSequenceExporter::MeshSequenceExporter(QWidget* parent) : QDialog(parent)
     mEnd = frameBox(range, 0);
     mStep = frameBox(range, 2);
     mStep->setRange(0.01, 1000.0);
+    setSpinDefault(mStep, 1.0);
     for (auto [label, box] : {std::pair{"Start", mStart}, {"End", mEnd}, {"Step", mStep}})
     {
         nums->addWidget(new QLabel(label, range));
@@ -109,6 +111,7 @@ MeshSequenceExporter::MeshSequenceExporter(QWidget* parent) : QDialog(parent)
     numRow->addWidget(new QLabel("Padding", files));
     mPadding = new QSpinBox(files);
     mPadding->setRange(0, 12);
+    setSpinDefault(mPadding, 3);
     numRow->addWidget(mPadding);
     ff->addRow("Numbering", numRow);
     v->addWidget(files);
@@ -118,6 +121,7 @@ MeshSequenceExporter::MeshSequenceExporter(QWidget* parent) : QDialog(parent)
     gf->setLabelAlignment(Qt::AlignRight);
     mScale = new QDoubleSpinBox(geom);
     mScale->setRange(0.0001, 10000.0);
+    setSpinDefault(mScale, 1.0);
     mScale->setDecimals(4);
     mScale->setSingleStep(0.1);
     mScale->setToolTip("Multiplies every length: 0.1 writes a tenth of the size.");

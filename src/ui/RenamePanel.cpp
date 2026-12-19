@@ -7,6 +7,7 @@
 #include "ui/Hotkeys.h"
 #include "ui/Panels.h"
 #include "ui/Theme.h"
+#include "ui/SpinScrub.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -85,6 +86,7 @@ QSpinBox* intSpin(QWidget* parent, int lo, int hi, int value)
     auto* s = new QSpinBox(parent);
     s->setRange(lo, hi);
     s->setValue(value);
+    setSpinDefault(s, value);
     s->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     s->setButtonSymbols(QAbstractSpinBox::NoButtons);
     return s;

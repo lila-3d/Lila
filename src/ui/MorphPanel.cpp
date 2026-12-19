@@ -354,6 +354,8 @@ bool askSliderRange(QWidget* parent, double& lo, double& hi)
     };
     QDoubleSpinBox* min = spin(lo);
     QDoubleSpinBox* max = spin(hi);
+    setSpinDefault(min, 0.0);
+    setSpinDefault(max, 1.0);
     form->addRow("Min", min);
     form->addRow("Max", max);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);

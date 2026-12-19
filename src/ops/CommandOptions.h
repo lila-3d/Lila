@@ -57,7 +57,8 @@ struct Field
      * A Text field's editor: "multiline" (a box of several lines), "code" (monospace, applied on Ctrl+Enter), "font" (font
      * pickers) or "uvSet" (the selected meshes' uv sets, given to every flag named uvSet); empty is one line. A Choice
      * field's editor: "segmented" (one strip of its values, for modes) or "grouped" (a long list picked by group, with a
-     * search; the groups come from Override::choiceGroups); empty is a dropdown.
+     * search; the groups come from Override::choiceGroups); empty is a dropdown. A Vec3 field's: "whole" for whole
+     * numbers; empty has decimals.
      */
     std::string editor;
     /** A Text or List field naming scene nodes: their type (FlagDef::nodeType), drawn as a node picker. */

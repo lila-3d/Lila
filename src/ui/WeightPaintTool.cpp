@@ -462,6 +462,7 @@ public:
         opacityForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
         mOpacity = new controls::SliderField(layerBox);
         mOpacity->setRange(0.0, 1.0);
+        setSpinDefault(mOpacity, 1.0);
         mOpacity->setSingleStep(0.05);
         mOpacity->setDecimals(2);
         mOpacity->setToolTip("Opacity: how much the current layer shows");

@@ -909,6 +909,7 @@ void ViewportHeader::fillInkMenu(QMenu* m)
             QDoubleSpinBox* width = controls::valueField(0.0, 100.0, 1, n->as<int64_t>(ik::kWidthUnits) == 1 ? "cm" : "px", holder);
             width->setSingleStep(0.5);
             width->setValue(n->as<double>(ik::kWidth));
+            setSpinAttrDefault(width, "inkSet", "width");
             width->setToolTip("Line width");
             width->setFixedWidth(72);
             connect(width, &QDoubleSpinBox::valueChanged, this, [name](double v) { inkPanel::setAttr(name + ".width", v); });
