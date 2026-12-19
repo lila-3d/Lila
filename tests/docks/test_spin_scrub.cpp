@@ -5,12 +5,14 @@
 #include "ui/SpinScrub.h"
 
 #include <QApplication>
+#include <QCursor>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QScreen>
 #include <QWidget>
 #include <QWindow>
 
@@ -213,6 +215,49 @@ TEST_CASE("a middle-drag scrub through the window lets the mouse go on release")
     other->installEventFilter(&seen);
     windowMouse(window, QEvent::MouseMove, other->mapTo(&panel, QPoint(4, 4)), Qt::NoButton, Qt::NoButton);
     CHECK(seen.moved);
+}
+
+TEST_CASE("a scrub wrapping at a screen edge ignores moves queued from the side it left")
+{
+    installScrubOnce();
+    QDoubleSpinBox box;
+    box.setRange(-100000.0, 100000.0);
+    const QRect g = QApplication::primaryScreen()->geometry();
+    const int y = g.center().y();
+    auto send = [&](QEvent::Type type, int x, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent e(type, QPointF(4, 4), QPointF(x, y), button, buttons, Qt::NoModifier);
+        QApplication::sendEvent(&box, &e);
+    };
+    auto move = [&](int x) { send(QEvent::MouseMove, x, Qt::NoButton, Qt::LeftButton); };
+
+    // Right edge: 50 pixels to the edge, two late moves from there, then 20 from the left side.
+    send(QEvent::MouseButtonPress, g.right() - 50, Qt::LeftButton, Qt::LeftButton);
+    move(g.right() - 20);
+    move(g.right());
+    REQUIRE(QCursor::pos().x() == g.left() + 2);
+    move(g.right() - 3);
+    move(g.right());
+    CHECK(box.value() == doctest::Approx(5.0));
+    move(g.left() + 2);
+    move(g.left() + 22);
+    CHECK(box.value() == doctest::Approx(7.0));
+
+    // Back over the left edge, with a late move too.
+    move(g.left());
+    REQUIRE(QCursor::pos().x() == g.right() - 2);
+    const double atEdge = box.value();
+    move(g.left() + 1);
+    CHECK(box.value() == doctest::Approx(atEdge));
+    move(g.right() - 22);
+    CHECK(box.value() == doctest::Approx(atEdge - 2.0));
+
+    // A pointer that refuses the wrap (a pen) loses no more than the refused move.
+    move(g.right());
+    const double refused = box.value();
+    QCursor::setPos(g.right(), y);
+    move(g.right());
+    CHECK(box.value() == doctest::Approx(refused));
+    send(QEvent::MouseButtonRelease, g.right(), Qt::LeftButton, Qt::NoButton);
 }
 
 TEST_CASE("the Step Ladder runs in powers of ten, bounded by the field")

@@ -85,12 +85,16 @@ private:
     void startDrag();
     void finish(bool commit);
     double modifierScale(Qt::KeyboardModifiers mods) const;
-    void wrapAtScreenEdge(const QPoint& at);
+    void wrapAtScreenEdge(const QPoint& at, int dx);
+    /** True for a move still reporting the side of the screen the pointer was wrapped from, which is no travel. */
+    bool fromBeforeWrap(const QPoint& at);
 
     Target mT;
     int mButton = 0;
     QPoint mPress;
     QPoint mLast;
+    /** Sideways shift of the last wrap, until a move arrives from the new side; 0 when none is pending. */
+    int mWrapShift = 0;
     qint64 mPressMs = 0;
     bool mDragging = false;
     bool mRefused = false;
