@@ -29,7 +29,7 @@ using namespace testutil;
 
 namespace
 {
-json args(std::initializer_list<json> a) { return {{"args", json(a)}}; }
+json pieceArgs(std::initializer_list<json> a) { return {{"args", json(a)}}; }
 
 geo::Mesh shownMesh(const std::string& name)
 {
@@ -98,7 +98,7 @@ TEST_CASE("pieces: a level split shades the seam as one and keeps the stack unde
     const int before = faces(s);
     const json r = run("splitPieces", {{"args", {s}}, {"by", "height"}, {"height", 0.0}});
     CHECK(r[0]["addedPoints"] == 0);
-    const json info = run("pieces", args({s}));
+    const json info = run("pieces", pieceArgs({s}));
     REQUIRE(info["pieces"].size() == 2);
     CHECK(info["pieces"][0]["name"] == "Bottom");
     CHECK(info["pieces"][1]["name"] == "Top");
@@ -155,7 +155,7 @@ TEST_CASE("pieces: selected faces become a piece")
     scene::components::setMode(scene::ComponentMode::Face);
     const json r = run("piecesFromSelection", {{"name", "Head"}});
     CHECK(r[0]["piece"] == "Head");
-    const json info = run("pieces", args({s}));
+    const json info = run("pieces", pieceArgs({s}));
     REQUIRE(info["pieces"].size() == 2);
     CHECK(info["pieces"][0]["name"] == "Bottom");
     CHECK(info["pieces"][1]["faces"] == 2);
@@ -167,12 +167,12 @@ TEST_CASE("pieces: combining split halves welds the seam and turns the inside ca
     const std::string bottom = box("Door_Bottom", 0.0, 100.0, false);
     const std::string top = box("Door_Top", 100.0, 200.0, true);
     const int total = faces(bottom) + faces(top);
-    const json r = run("combineAsPieces", args({bottom, top}));
+    const json r = run("combineAsPieces", pieceArgs({bottom, top}));
     CHECK(r["parts"][0]["welded"] == 4);
     CHECK(r["parts"][0]["openBorderPoints"] == 0);
     CHECK(r["capFacesRemoved"] == 1);
     REQUIRE(g().find("Door"));
-    const json info = run("pieces", args({"Door"}));
+    const json info = run("pieces", pieceArgs({"Door"}));
     REQUIRE(info["pieces"].size() == 2);
     CHECK(info["pieces"][0]["name"] == "Bottom");
     CHECK(info["pieces"][1]["name"] == "Top");
@@ -268,7 +268,7 @@ TEST_CASE("pieces: split by selection and by a plane disc")
     scene::components::setMode(scene::ComponentMode::Face);
     const json r = run("splitPieces", {{"names", "Body,Lid"}});
     CHECK(r[0]["piece"] == "Lid");
-    CHECK(run("pieces", args({s}))["pieces"][0]["name"] == "Body");
+    CHECK(run("pieces", pieceArgs({s}))["pieces"][0]["name"] == "Body");
     scene::components::setMode(scene::ComponentMode::Object);
 
     // A disc fitted to the cross-section at the origin cuts along the loop already there.
@@ -277,7 +277,7 @@ TEST_CASE("pieces: split by selection and by a plane disc")
     json plane = {{"origin", {0.0, 0.0, 0.0}}, {"normal", {0.0, 1.0, 0.0}}, {"radius", 0.0}};
     const json cut = run("splitPieces", {{"args", {a}}, {"by", "plane"}, {"planes", json::array({plane})}});
     CHECK(cut[0]["addedPoints"] == 0);
-    const json info = run("pieces", args({a}));
+    const json info = run("pieces", pieceArgs({a}));
     REQUIRE(info["pieces"].size() == 2);
     CHECK(info["pieces"][0]["name"] == "Bottom");
     CHECK(info["pieces"][1]["name"] == "Top");
@@ -289,12 +289,12 @@ TEST_CASE("pieces: a split plane cuts its meshes live and moving it splits them 
     run("newScene");
     const std::string a = run("polyCube", {{"name", "WallA"}, {"width", 100.0}, {"height", 200.0}, {"depth", 10.0}})[0];
     const std::string b = run("polyCube", {{"name", "WallB"}, {"width", 100.0}, {"height", 200.0}, {"depth", 10.0}})[0];
-    run("setAttr", args({b + ".translateX", 200.0}));
+    run("setAttr", pieceArgs({b + ".translateX", 200.0}));
     run("addModifier", {{"args", {a}}, {"kind", "weightedNormals"}});
     const std::string plane = run("splitPlane", {{"args", {a, b}}, {"height", 20.0}}).get<std::string>();
     for (const std::string& m : {a, b})
     {
-        const json info = run("pieces", args({m}));
+        const json info = run("pieces", pieceArgs({m}));
         CHECK(info["plane"] == plane);
         REQUIRE(info["pieces"].size() == 2);
         CHECK(info["pieces"][1]["name"] == "Top");
@@ -312,7 +312,7 @@ TEST_CASE("pieces: a split plane cuts its meshes live and moving it splits them 
             for (const glm::vec3& n : normals)
                 CHECK(glm::length(n - normals.front()) < 1e-4f);
 
-    run("setAttr", args({plane + ".translateY", -50.0}));
+    run("setAttr", pieceArgs({plane + ".translateY", -50.0}));
     double lowTop = 1e9;
     const geo::Mesh moved = shownMesh(b);
     for (geo::Index p = 0; p < moved.pointCapacity(); ++p)
@@ -323,7 +323,7 @@ TEST_CASE("pieces: a split plane cuts its meshes live and moving it splits them 
     CHECK(scene::modifiers::cage(g(), id(b))->numFaces() == 6);
 
     // Moving the mesh keeps the cut at the plane's world height.
-    run("setAttr", args({b + ".translateY", 40.0}));
+    run("setAttr", pieceArgs({b + ".translateY", 40.0}));
     mainq::drain();
     lowTop = 1e9;
     const geo::Mesh lifted = shownMesh(b);
@@ -333,7 +333,7 @@ TEST_CASE("pieces: a split plane cuts its meshes live and moving it splits them 
     CHECK(std::abs(lowTop + 90.0) < 1e-6);
 
     run("assignSplitPlane", {{"args", {plane, b}}, {"remove", true}});
-    CHECK(run("pieces", args({b}))["plane"].is_null());
+    CHECK(run("pieces", pieceArgs({b}))["plane"].is_null());
     CHECK(shownMesh(b).numFaces() == 6);
 }
 
@@ -342,12 +342,12 @@ TEST_CASE("pieces: a bounded split plane cuts only within its rectangle, an unbo
     run("newScene");
     const std::string near = run("polyCube", {{"name", "Near"}, {"width", 100.0}, {"height", 200.0}, {"depth", 10.0}})[0];
     const std::string far = run("polyCube", {{"name", "Far"}, {"width", 100.0}, {"height", 200.0}, {"depth", 10.0}})[0];
-    run("setAttr", args({far + ".translateX", 1000.0}));
+    run("setAttr", pieceArgs({far + ".translateX", 1000.0}));
     const std::string plane = run("splitPlane", {{"args", {near}}, {"height", 0.0}}).get<std::string>();
-    run("assignSplitPlane", args({plane, far}));
+    run("assignSplitPlane", pieceArgs({plane, far}));
     CHECK(shownMesh(near).numFaces() == 10);
     CHECK(shownMesh(far).numFaces() == 6);
-    run("setAttr", args({plane + ".unbound", true}));
+    run("setAttr", pieceArgs({plane + ".unbound", true}));
     mainq::drain();
     CHECK(shownMesh(far).numFaces() == 10);
 }
@@ -360,7 +360,7 @@ TEST_CASE("pieces: applying the stack keeps Pieces and bakes only what is under 
     run("splitPieces", {{"args", {s}}, {"by", "height"}, {"height", 0.0}});
     run("editPiece", {{"args", {s}}, {"piece", "Bottom"}, {"cap", true}});
     const std::vector<scene::NodeId> before = scene::modifiers::stack(g(), id(s));
-    run("applyModifier", args({g().node(before.back())->name()}));
+    run("applyModifier", pieceArgs({g().node(before.back())->name()}));
     const std::vector<scene::NodeId> after = scene::modifiers::stack(g(), id(s));
     REQUIRE(after.size() == 1);
     CHECK(scene::pieces::isPieces(*g().node(after[0])));
@@ -368,11 +368,11 @@ TEST_CASE("pieces: applying the stack keeps Pieces and bakes only what is under 
     const geo::Mesh base = *scene::modifiers::cage(g(), id(s));
     CHECK(geo::pieces::seamEdges(base).empty());
     CHECK(closed(pieceMesh(base, 0)));
-    const json info = run("pieces", args({s}));
+    const json info = run("pieces", pieceArgs({s}));
     CHECK(info["pieces"][0]["cap"] == false);
     CHECK(info["pieces"][1]["name"] == "Top");
     CHECK(shownMesh(s).numFaces() == base.numFaces());
-    run("bakeModifierStack", args({s}));
+    run("bakeModifierStack", pieceArgs({s}));
     CHECK(scene::pieces::isPieces(*g().node(scene::modifiers::stack(g(), id(s)).back())));
 }
 
@@ -386,7 +386,7 @@ TEST_CASE("pieces: a split leaves no empty pieces, and every piece takes collisi
     scene::components::select(id(s), scene::ComponentMode::Face, {0, 1});
     run("splitPieces", {{"names", ",Lid"}});
     scene::components::setMode(scene::ComponentMode::Object);
-    const json info = run("pieces", args({s}));
+    const json info = run("pieces", pieceArgs({s}));
     REQUIRE(info["pieces"].size() == 2);
     CHECK(info["pieces"][0]["faces"] == 4);
     CHECK(info["pieces"][1]["faces"] == 2);
@@ -430,11 +430,11 @@ TEST_CASE("pieces: splitting again after deleting the Pieces modifier gives two 
     scene::components::select(id(s), scene::ComponentMode::Face, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
     scene::components::setMode(scene::ComponentMode::Face);
     run("splitPieces");
-    run("removeModifier", args({g().node(scene::pieces::find(g(), id(s)))->name()}));
+    run("removeModifier", pieceArgs({g().node(scene::pieces::find(g(), id(s)))->name()}));
     scene::components::select(id(s), scene::ComponentMode::Face, {0, 1});
     run("splitPieces");
     scene::components::setMode(scene::ComponentMode::Object);
-    const json info = run("pieces", args({s}));
+    const json info = run("pieces", pieceArgs({s}));
     REQUIRE(info["pieces"].size() == 2);
     CHECK(info["pieces"][0]["faces"] == 8);
     CHECK(info["pieces"][1]["faces"] == 2);
@@ -453,7 +453,7 @@ TEST_CASE("pieces: a cap profile insets and raises the cap")
     CHECK(closed(bottom));
     CHECK(bottom.numFaces() == 14); // 5 sides, the inset ring, the raised top and its 4 walls
     CHECK(std::abs(bottom.bounds().max.y - 5.0) < 1e-6);
-    const json info = run("pieces", args({s}));
+    const json info = run("pieces", pieceArgs({s}));
     CHECK(info["pieces"][0]["capInset"] == 10.0);
 }
 
@@ -464,7 +464,7 @@ TEST_CASE("pieces: a modifier above Pieces works on one cap, live and on export"
     run("splitPieces", {{"args", {s}}, {"by", "height"}, {"height", 0.0}});
     run("editPiece", {{"args", {s}}, {"piece", "Bottom"}, {"cap", true}});
     const std::string mod = run("addPieceModifier", {{"args", {s}}, {"piece", "Bottom"}, {"kind", "extrude"}, {"faces", "cap"}}).get<std::string>();
-    run("setAttr", args({mod + ".thickness", 7.0}));
+    run("setAttr", pieceArgs({mod + ".thickness", 7.0}));
     const std::vector<scene::NodeId> stack = scene::modifiers::stack(g(), id(s));
     CHECK(scene::pieces::isPieces(*g().node(stack[stack.size() - 2])));
     const geo::Mesh bottom = pieceMesh(shownMesh(s), 0);
@@ -495,7 +495,7 @@ TEST_CASE("pieces: a cap runs through the modifiers under Pieces and stays joine
 {
     run("newScene");
     const std::string s = run("polyCube", {{"name", "Pillar"}, {"width", 100.0}, {"height", 200.0}, {"depth", 100.0}, {"subdivisionsY", 2}})[0];
-    run("autoBevel", args({s}));
+    run("autoBevel", pieceArgs({s}));
     run("addModifier", {{"args", {s}}, {"kind", "subdivision"}, {"params", {{"levels", 1}}}});
     run("splitPieces", {{"args", {s}}, {"by", "height"}, {"height", 0.0}});
     run("editPiece", {{"args", {s}}, {"piece", "Bottom"}, {"cap", true}, {"capInset", 10.0}, {"capHeight", 5.0}});
@@ -543,34 +543,34 @@ TEST_CASE("pieces: applying the stack in any order keeps the capped result on sc
         if (bottom.faceValid(f))
             CHECK(bottom.faceSize(f) == 4);
 
-    run("applyAllModifiers", args({s}));
+    run("applyAllModifiers", pieceArgs({s}));
     CHECK(same(shownMesh(s), live));
     CHECK(closed(pieceMesh(shownMesh(s), 0)));
 
     s = build();
     for (const std::string& m : names(s))
     {
-        run("applyModifier", args({m}));
+        run("applyModifier", pieceArgs({m}));
         CHECK(same(shownMesh(s), live));
         CHECK(closed(pieceMesh(shownMesh(s), 0)));
     }
 
     // Moved along with its plane, the mesh is cut in the same place and keeps its cap.
     s = build();
-    run("applyModifier", args({names(s)[1]}));
-    const std::string plane = run("pieces", args({s}))["plane"].get<std::string>();
+    run("applyModifier", pieceArgs({names(s)[1]}));
+    const std::string plane = run("pieces", pieceArgs({s}))["plane"].get<std::string>();
     for (const std::string& n : {s, plane})
     {
-        run("setAttr", args({n + ".translateX", 1234.567}));
-        run("setAttr", args({n + ".translateY", g().node(id(n))->as<glm::dvec3>(scene::Transform::kTranslate).y + 77.7}));
-        run("setAttr", args({n + ".rotateY", 33.3}));
+        run("setAttr", pieceArgs({n + ".translateX", 1234.567}));
+        run("setAttr", pieceArgs({n + ".translateY", g().node(id(n))->as<glm::dvec3>(scene::Transform::kTranslate).y + 77.7}));
+        run("setAttr", pieceArgs({n + ".rotateY", 33.3}));
     }
     mainq::drain();
     CHECK(same(shownMesh(s), live));
 
     // Other cap settings start again from the mesh as it is.
     s = build();
-    run("applyModifier", args({names(s)[1]}));
+    run("applyModifier", pieceArgs({names(s)[1]}));
     run("editPiece", {{"args", {s}}, {"piece", "Bottom"}, {"capHeight", 9.0}});
     CHECK(std::abs(pieceMesh(shownMesh(s), 0).bounds().max.y - 19.0) < 0.2);
     CHECK(closed(pieceMesh(shownMesh(s), 0)));
@@ -776,7 +776,7 @@ std::string uvPillar(bool full)
     }
     scene::Node* n = g().createNode(*scene::types::find("mesh"), "Wrapped", scene::kNoNode, false);
     g().setValue({n->id(), scene::MeshNode::kInMesh, -1}, scene::MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
-    run("delete", args({s}));
+    run("delete", pieceArgs({s}));
     return "Wrapped";
 }
 } // namespace
@@ -847,9 +847,9 @@ TEST_CASE("pieces: a cap unfolds into one uv island at the mesh's scale, in free
         for (const bool applied : {false, true})
         {
             CAPTURE(applied);
-            CHECK(run("pieces", args({s}))["capUvsOutside"] == full);
+            CHECK(run("pieces", pieceArgs({s}))["capUvsOutside"] == full);
             if (applied)
-                run("applyAllModifiers", args({s}));
+                run("applyAllModifiers", pieceArgs({s}));
             const geo::Mesh out = shownMesh(s);
             for (const char* set : {"uv0", "uv1"})
             {
@@ -914,7 +914,7 @@ TEST_CASE("pieces: a cap inset from the long sides only steps the seam, and the 
                 return s;
             };
             std::string s = build();
-            CHECK(run("pieces", args({s}))["pieces"][0]["capSidesFailed"] == false);
+            CHECK(run("pieces", pieceArgs({s}))["pieces"][0]["capSidesFailed"] == false);
             const geo::Mesh live = shownMesh(s);
             const geo::Mesh bottom = pieceMesh(live, 0), top = pieceMesh(live, 1);
             CHECK(closed(bottom));
@@ -937,10 +937,10 @@ TEST_CASE("pieces: a cap inset from the long sides only steps the seam, and the 
                 CAPTURE(all);
                 s = build();
                 if (all)
-                    run("applyAllModifiers", args({s}));
+                    run("applyAllModifiers", pieceArgs({s}));
                 else
                     for (const scene::NodeId m : scene::modifiers::stack(g(), id(s)))
-                        run("applyModifier", args({g().node(m)->path()}));
+                        run("applyModifier", pieceArgs({g().node(m)->path()}));
                 const geo::Mesh applied = shownMesh(s);
                 CHECK(applied.numFaces() == live.numFaces());
                 CHECK(closed(pieceMesh(applied, 0)));
@@ -953,7 +953,7 @@ TEST_CASE("pieces: a cap inset from the long sides only steps the seam, and the 
     const std::string c = run("polyCylinder", {{"name", "Post"}, {"radius", 20.0}, {"height", 100.0}, {"subdivisionsHeight", 2}})[0];
     run("splitPlane", {{"args", {c}}, {"height", 10.0}});
     run("editPiece", {{"args", {c}}, {"piece", "Bottom"}, {"cap", true}, {"capInset", 25.0}, {"capHeight", 4.0}, {"capSides", "long"}});
-    CHECK(run("pieces", args({c}))["pieces"][0]["capSidesFailed"] == true);
+    CHECK(run("pieces", pieceArgs({c}))["pieces"][0]["capSidesFailed"] == true);
     CHECK(closed(pieceMesh(shownMesh(c), 0)));
 }
 
