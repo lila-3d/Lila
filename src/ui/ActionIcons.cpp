@@ -426,6 +426,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"mesh.debevel", "border-corner-square"},
     {"window.modifierStack", "stack-front"},
     {"modifier.applyAll", "checks"},
+    {"modifier.deleteAll", "trash"},
     {"modifier.showExportMesh", "package-export"},
     {"mesh.bakeModifierStack", "stack-pop"},
     {"select.foldEdges", "line"},

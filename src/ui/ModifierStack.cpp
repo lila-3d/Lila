@@ -113,6 +113,18 @@ json selectedStackMeshes()
     return meshes;
 }
 
+/** The selected meshes that own a modifier stack: an instance gives its root, whose stack it shares. */
+json selectedStackOwners()
+{
+    json owners = json::array();
+    Graph& g = Graph::current();
+    std::set<NodeId> seen;
+    for (NodeId id : scene::selectedMeshes(g))
+        if (const NodeId root = scene::instancing::root(g, id); seen.insert(root).second)
+            owners.push_back(g.path(root));
+    return owners;
+}
+
 std::map<std::string, QString>& iconTable()
 {
     static std::map<std::string, QString> t = {
@@ -836,17 +848,14 @@ ModifierStackWidget::ModifierStackWidget(QWidget* parent) : QWidget(parent)
     mMore->setPopupMode(QToolButton::InstantPopup);
     auto* more = new QMenu(mMore);
     more->addAction(icon("check"), "Apply All", this, [this] {
-        if (mMesh)
-            runUi("applyAllModifiers", {{"args", {nameOf(mMesh)}}});
-    })->setToolTip("Bake every modifier into the base mesh");
+        runOnStacks("applyAllModifiers");
+    })->setToolTip("Bake every modifier of the selected meshes into their base meshes");
     more->addAction(icon("stack-pop"), "Bake Modifier Stack", this, [this] {
-        if (mMesh)
-            runUi("bakeModifierStack", {{"args", {nameOf(mMesh)}}});
-    })->setToolTip("Bake the generator and every modifier into the mesh itself");
+        runOnStacks("bakeModifierStack");
+    })->setToolTip("Bake the generator and every modifier into each selected mesh");
     more->addAction(icon("trash"), "Delete All", this, [this] {
-        if (mMesh)
-            runUi("removeAllModifiers", {{"args", {nameOf(mMesh)}}});
-    })->setToolTip("Delete every modifier, keeping the mesh as its source makes it");
+        runOnStacks("removeAllModifiers");
+    })->setToolTip("Delete every modifier of the selected meshes, keeping each mesh as its source makes it");
     more->addSeparator();
     more->addAction(icon("clipboard-copy"), "Copy Stack", this, [this] {
         if (mMesh)
@@ -1095,6 +1104,15 @@ bool ModifierStackWidget::allInViewport() const
         if (auto* m = dynamic_cast<scene::ModifierNode*>(g.node(id)); m && !m->as<bool>(m->enabledAttr))
             return false;
     return true;
+}
+
+void ModifierStackWidget::runOnStacks(const char* command)
+{
+    json meshes = mPinned ? json::array() : selectedStackOwners();
+    if (meshes.empty() && mMesh)
+        meshes.push_back(nameOf(mMesh));
+    if (!meshes.empty())
+        runUi(command, {{"args", meshes}});
 }
 
 void ModifierStackWidget::setAllInViewport(bool on)
@@ -1720,7 +1738,7 @@ void registerModifierStackActions()
                   .python = "lila.ui.run_action(\"window.modifierStack\")"});
     auto onMeshes = [](const char* command) {
         return [command] {
-            json meshes = selectedStackMeshes();
+            json meshes = selectedStackOwners();
             if (meshes.empty())
                 log::error("select a mesh");
             else

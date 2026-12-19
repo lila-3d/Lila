@@ -68,6 +68,8 @@ private:
     bool allInViewport() const;
     /** One undo step turning every modifier on or off in the viewport. */
     void setAllInViewport(bool on);
+    /** Runs a whole-stack command on every selected mesh, or on the shown mesh when it is pinned or none is selected. */
+    void runOnStacks(const char* command);
     scene::NodeId resolveMesh() const;
     std::vector<uint64_t> signature(scene::NodeId mesh) const;
     QWidget* buildSourceCard(scene::NodeId source);
