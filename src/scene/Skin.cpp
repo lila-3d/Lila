@@ -15,6 +15,7 @@
 #include "scene/RigUtil.h"
 #include "scene/SkinMethods.h"
 #include "scene/SkinPaint.h"
+#include "scene/SkinWeightsIo.h"
 #include "scene/WeightProxy.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -1493,6 +1494,42 @@ Node& meshArg(const std::string& name, const char* cmd)
     return n;
 }
 
+/**
+ * copySkinWeights from the selection in a component mode: the selected mesh with nothing picked gives its weights to the
+ * picked points of the others, whatever the selection order. Sets objs to source then destinations and returns each
+ * destination's points; leaves objs alone when nothing is picked or kept whole.
+ */
+std::map<std::string, std::vector<uint32_t>> copyOntoPicked(Graph& g, std::vector<std::string>& objs)
+{
+    std::map<std::string, std::vector<uint32_t>> picked;
+    if (components::mode() == ComponentMode::Object)
+        return picked;
+    const std::vector<NodeId> whole = components::wholeObjects();
+    std::vector<std::string> sources, destinations;
+    for (NodeId id : g.selection())
+    {
+        const Node* n = g.node(id);
+        if (!n || !n->type().isA("mesh"))
+            continue;
+        if (std::vector<uint32_t> pts = components::pointsOf(id); !pts.empty())
+        {
+            destinations.push_back(n->path());
+            picked[n->path()] = std::move(pts);
+        }
+        else if (whole.empty() || std::ranges::find(whole, id) != whole.end())
+            sources.push_back(n->path());
+    }
+    if (destinations.empty() && whole.empty())
+        return picked;
+    if (destinations.empty())
+        throw CommandError("copySkinWeights: pick the vertices that receive the weights");
+    if (sources.size() != 1)
+        throw CommandError("copySkinWeights: select one mesh to copy from, and pick vertices on the others");
+    objs = std::move(sources);
+    objs.insert(objs.end(), destinations.begin(), destinations.end());
+    return picked;
+}
+
 /** Points the command works on: the vertices flag, the mesh's selected components, or every point. */
 std::vector<uint32_t> pointsArg(const Args& a, Graph& g, NodeId skin, bool allIfNone)
 {
@@ -1712,74 +1749,64 @@ void registerSkinCommandsImpl()
 
     ops::registerCommand({
         .name = "copySkinWeights",
-        .doc = "Copy weights from one skinned mesh to another by closest surface point (or point id). Influences match "
-               "by joint name, and missing ones are added to the destination.",
-        .positionalDoc = "source, destination",
-        .flags = {{"surfaceAssociation", "sa", T::String, "closestPoint", "closestPoint | pointIndex"}},
+        .doc = "Copy weights from the first skinned mesh to the others. surfaceAssociation pairs points: auto uses point "
+               "id when the meshes have the same points and faces, else closest point. Closest point is measured in the "
+               "world or in each mesh's own space (space), the latter for a copy that was moved or rotated. Joints pair up "
+               "by name (also without namespace or path) within each destination's skeleton, falling back to the nearest "
+               "joint. In a component mode with no arguments, only the selected components' points receive weights, from the one "
+               "selected mesh with none picked. Returns, per mesh, the points written and how they matched.",
+        .positionalDoc = "source, destinations...",
+        .flags = {{"surfaceAssociation", "sa", T::String, "auto",
+                   "How points pair up: auto (point id when the meshes match, else closest point), closest point, point id or UV.",
+                   {"auto", "closestPoint", "pointIndex", "uv"}},
+                  {"space", "sp", T::String, "world", "Where closest points are measured: in the world, or in each mesh's own space.",
+                   {"world", "object"}},
+                  {"joints", "j", T::String, "name", "How joints pair up: by name falling back to the nearest, or always the nearest.",
+                   {"name", "closestJoint"}},
+                  {"uvSet", "uvs", T::String, "uv0", "UV set for surfaceAssociation=uv."},
+                  {"vertices", "", T::List, nullptr, "Point ids of the destination that receive weights. Default: all of them."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
 
             Graph& g = graph();
             auto objs = a.objects();
+            std::map<std::string, std::vector<uint32_t>> only;
+            if (a.positional.empty())
+                only = copyOntoPicked(g, objs);
             if (objs.size() < 2)
-                throw CommandError("copySkinWeights: give a source and a destination");
-            NodeId from = skin::resolve(g, objs[0], "copySkinWeights");
-            NodeId to = skin::resolve(g, objs[1], "copySkinWeights");
-            auto srcInfs = skin::influences(g, from);
-            std::unordered_map<uint32_t, uint32_t> remap;
-            for (const auto& i : srcInfs)
-                if (i.joint != kNoNode)
-                    remap[i.index] = skin::addInfluence(g, to, i.joint);
-
-            MeshPtr srcMesh = skin::inputMesh(g, from), dstMesh = skin::inputMesh(g, to);
-            if (!srcMesh || !dstMesh)
-                throw CommandError("copySkinWeights: a mesh has no geometry");
-            WeightTable src = skin::table(g, from);
-            WeightTable dst = WeightTable::from(nullptr, dstMesh->pointCapacity());
-            int maxInf = maxInfOf(g, to);
-            if (a.get<std::string>("surfaceAssociation") == "pointIndex")
+                throw CommandError("copySkinWeights: select the mesh to copy from, then the meshes to copy to");
+            const std::string uvSet = a.get<std::string>("uvSet", "uv0");
+            const std::string sa = a.get<std::string>("surfaceAssociation");
+            const skinio::Match match = sa == "pointIndex"     ? skinio::Match::PointIndex
+                                        : sa == "uv"           ? skinio::Match::Uv
+                                        : sa == "closestPoint" ? skinio::Match::ClosestPoint
+                                        : sa == "auto"         ? skinio::Match::Auto
+                                                               : throw CommandError("copySkinWeights: surfaceAssociation is auto, closestPoint, pointIndex or uv");
+            const std::string js = a.get<std::string>("joints"), sp = a.get<std::string>("space");
+            if (js != "name" && js != "closestJoint")
+                throw CommandError("copySkinWeights: joints is name or closestJoint");
+            if (sp != "world" && sp != "object")
+                throw CommandError("copySkinWeights: space is world or object");
+            if (a.has("vertices"))
             {
-                for (size_t p = 0; p < std::min(src.points.size(), dst.points.size()); ++p)
-                    for (auto& [i, wt] : src.points[p])
-                        if (remap.contains(i))
-                            dst.set(p, remap[i], wt);
+                if (objs.size() != 2)
+                    throw CommandError("copySkinWeights: vertices needs exactly one destination");
+                only[objs[1]] = a.get<std::vector<uint32_t>>("vertices");
             }
-            else
+            const skinio::Space space = sp == "object" ? skinio::Space::Object : skinio::Space::World;
+            const NodeId fromSkin = skin::resolve(g, objs[0], "copySkinWeights");
+            const skinio::Weights from = skinio::read(g, fromSkin, uvSet, space);
+            json out = json::object();
+            for (size_t k = 1; k < objs.size(); ++k)
             {
-                geo::Mesh srcWorld = worldCopy(*srcMesh, g.node(from)->as<glm::dmat4>(SkinClusterNode::kGeomMatrix));
-                geo::Mesh dstWorld = worldCopy(*dstMesh, g.node(to)->as<glm::dmat4>(SkinClusterNode::kGeomMatrix));
-                geo::MeshBvh bvh(srcWorld);
-                const auto& tris = bvh.triangles();
-                tbb::parallel_for(tbb::blocked_range<geo::Index>(0, dstWorld.pointCapacity(), 256), [&](const tbb::blocked_range<geo::Index>& r) {
-                    for (geo::Index p = r.begin(); p != r.end(); ++p)
-                    {
-                        geo::BvhClosest hit;
-                        if (!dstWorld.pointValid(p) || !bvh.closestPoint(dstWorld.position(p), hit))
-                            continue;
-                        std::unordered_map<uint32_t, float> acc;
-                        for (int k = 0; k < 3; ++k)
-                        {
-                            geo::Index sp = srcWorld.cornerPoint(tris.corners[size_t(hit.triangle) * 3 + k]);
-                            if (sp < src.points.size())
-                                for (auto& [i, wt] : src.points[sp])
-                                    if (remap.contains(i))
-                                        acc[remap.at(i)] += wt * float(hit.bary[k]);
-                        }
-                        dst.points[p].assign(acc.begin(), acc.end());
-                    }
-                });
+                const skinio::Applied r = skinio::apply(g, from, skin::resolve(g, objs[k], "copySkinWeights"), match,
+                                                        js == "closestJoint" ? skinio::Joints::Closest : skinio::Joints::Name, uvSet, space,
+                                                        only.contains(objs[k]) ? &only[objs[k]] : nullptr);
+                log::info("copySkinWeights: {} to {}, {} points by {}", g.node(skin::meshOf(g, fromSkin))->name(), g.node(g.find(objs[k])->id())->name(),
+                          r.points, skinio::matchName(r.match));
+                out[objs[k]] = {{"points", r.points}, {"match", skinio::matchName(r.match)}};
             }
-            std::vector<char> none;
-            for (size_t p = 0; p < dst.points.size(); ++p)
-            {
-                dst.prune(p, maxInf, 1e-4f, none);
-                dst.markPointAutomatic(p);
-            }
-            skin::WeightEdit edit(g, to);
-            edit.table() = std::move(dst);
-            edit.commit();
-            skin::reportAutomatic(g);
-            return nullptr;
+            return out;
         },
     });
 
@@ -2248,5 +2275,6 @@ void registerSkinCommands()
     registerSkinCommandsImpl();
     skinpaint::registerCommands();
     weightproxy::registerCommands();
+    skinio::registerCommands();
 }
 } // namespace lila::scene
