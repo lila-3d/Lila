@@ -93,7 +93,7 @@ void MainWindow::buildMenus()
                     ->setToolTip(QString::fromStdString(actions::tooltip(id)));
         });
     });
-    menus::addActions("File", {"file.save", "file.saveAs", "file.incrementAndSave", "file.versions", "file.saveSceneTemplate", "#Validate", "validate.run", "window.validation", "#Import and Export", "file.import", "file.convertMaya",
+    menus::addActions("File", {"file.save", "file.saveAs", "file.incrementAndSave", "file.versions", "file.saveSceneTemplate", "#Validate", "validate.run", "mesh.checkScene", "window.validation", "#Import and Export", "file.import", "file.convertMaya",
                         "file.exportSelection", "file.gameExporter", "file.exportMeshSequence", "file.exportWebViewer", "file.exportOnSave", "window.batchRun", "file.createReference", "#Unreal", "unreal.send", "animated.sendOptions", "unreal.sync", "unreal.sendBake", "unreal.sendSky", "unreal.sendVolumes", "unreal.sendSplat", "groom.sendToUnreal",
                         "deform.exportMLDeformer", "unreal.expressionRig", "unreal.connect", "unreal.installPlugin", "unreal.installBuildTools", "unreal.addProject", "#Workspace", "file.openFolder"});
     addSubmenu("File", "Recent Folders", [this](QMenu* recent) {
@@ -172,7 +172,7 @@ void MainWindow::buildMenus()
     menus::addActions("Mesh", {"#Tessellation", "mesh.triangulate", "mesh.quadrangulate", "mesh.subdivide", "#Edge Weights",
                                "mesh.crease", "mesh.uncrease", "mesh.bevelWeight", "mesh.inkMarkEdges", "mesh.inkUnmarkEdges", "#Attributes",
                                "mesh.transferAttributes"});
-    menus::addActions("Mesh", {"#Cleanup", "mesh.repair", "mesh.selectIssues", "mesh.debevel", "#Nodes", "window.nodeEditor", "nodeEditor.showHistory"});
+    menus::addActions("Mesh", {"#Cleanup", "mesh.repair", "mesh.selectIssues", "mesh.checkScene", "mesh.debevel", "#Nodes", "window.nodeEditor", "nodeEditor.showHistory"});
 
     menu("Topology", "Topology", Area::MenuBar, syncChecks, "topology", {"Model", "Sculpt"});
     menus::addActions("Topology", {"#Session", "retopo.newMesh", "retopo.editExisting", "retopo.pickReference", "retopo.pickMesh",

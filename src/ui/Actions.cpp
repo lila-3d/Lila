@@ -913,6 +913,10 @@ void registerBuiltins()
         "Fixes coincident points, lamina and zero-area faces, non-manifold geometry and flipped faces. The option box picks the checks.");
     cmd("mesh.selectIssues", "Select Mesh Issues", "Mesh", "meshRepair", {{"mode", "select"}},
         "Selects what Repair Mesh would fix, without changing anything, and logs the counts per check.");
+    add({.id = "mesh.checkScene", .label = "Check All Meshes", .category = "Mesh",
+         .doc = "Looks for broken geometry on every mesh in the scene and lists it in the Validation panel. Changes nothing. The option box picks the checks.",
+         .python = ops::toPython("checkMeshes", json::object()), .command = "checkMeshes", .call = json::object(),
+         .keywords = {"mesh issues", "scene check", "cleanup", "non-manifold", "lamina", "n-gons", "ngons", "zero-area", "flipped", "bad geometry", "validate"}});
     cmd("mesh.voxelRemesh", "Voxel Remesh", "Mesh", "voxelRemesh", json::object(),
         "Rebuilds the mesh as one closed surface from a voxel grid, closing holes and fusing shells.");
     cmd("mesh.relax", "Relax", "Mesh", "relaxMesh", json::object(), "Evens out the spacing of the selected vertices, keeping the shape.");

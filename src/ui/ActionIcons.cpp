@@ -212,6 +212,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"mesh.transferAttributes", "transfer"},
     {"mesh.repair", "first-aid-kit"},
     {"mesh.selectIssues", "alert-triangle"},
+    {"mesh.checkScene", "checklist"},
     {"window.nodeEditor", "node-editor"},
     {"nodeEditor.showHistory", "node-editor"},
     {"nodeEditor.exportImage", "photo-down"},

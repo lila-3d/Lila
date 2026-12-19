@@ -192,6 +192,11 @@ void registerBuiltinOverrides(std::map<std::string, Override, std::less<>>& m)
     repair.ranges["tolerance"] = {-1.0, 100.0, 0.001, " cm"};
     m["meshRepair"] = std::move(repair);
 
+    O check;
+    check.labels = {{"nonManifold", "Non-Manifold"},          {"lamina", "Lamina Faces"},           {"zeroAreaFaces", "Zero-Area Faces"},
+                    {"zeroLengthEdges", "Zero-Length Edges"}, {"flippedNormals", "Flipped Faces"}, {"ngons", "N-Gons"}};
+    m["checkMeshes"] = std::move(check);
+
     O voxel;
     voxel.ranges["resolution"] = {8.0, 1024.0, 8.0, ""};
     m["voxelRemesh"] = std::move(voxel);

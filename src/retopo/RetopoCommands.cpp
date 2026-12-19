@@ -19,18 +19,22 @@
 #include "retopo/Retopo.h"
 #include "retopo/TopologyCommands.h"
 #include "scene/Components.h"
+#include "scene/Diagnostics.h"
 #include "scene/Duplicate.h"
 #include "scene/Graph.h"
+#include "scene/Instancing.h"
 #include "scene/MeshNodes.h"
 #include "scene/NodeBounds.h"
 #include "scene/Modifiers.h"
 
 #include <glm/gtc/matrix_inverse.hpp>
+#include <tbb/parallel_for.h>
 
 #include <algorithm>
 #include <format>
 #include <map>
 #include <optional>
+#include <set>
 
 namespace lila::retopo
 {
@@ -108,6 +112,166 @@ std::vector<FlagDef> repairFlags()
         flags.push_back({issueName(MeshIssue(i)), "", T::Bool, defaults.checks[i], docs[i]});
     flags.push_back({"tolerance", "", T::Float, -1.0, "Distance under which points coincide and edges and faces count as zero size, cm. Negative scales with the mesh."});
     flags.push_back({"removeLoose", "", T::Bool, true, "Repair also removes points and edges left without faces."});
+    return flags;
+}
+
+/** What checkMeshes looks for, one entry per issue it lists. */
+struct SceneCheck
+{
+    const char* flag;
+    const char* doc;
+    const char* one;
+    const char* many;
+    std::vector<MeshIssue> issues;
+    scene::diagnostics::Severity severity = scene::diagnostics::Severity::Warning;
+};
+
+const std::vector<SceneCheck>& sceneChecks()
+{
+    static const std::vector<SceneCheck> list = {
+        {"nonManifold", "Edges with three or more faces, and points where parts touch at a single vertex.", "non-manifold edge or point",
+         "non-manifold edges or points", {MeshIssue::NonManifoldEdge, MeshIssue::NonManifoldPoint}},
+        {"lamina", "Faces built on exactly the points of another face.", "lamina face", "lamina faces", {MeshIssue::Lamina}},
+        {"zeroAreaFaces", "Faces with no area.", "zero-area face", "zero-area faces", {MeshIssue::ZeroAreaFace}},
+        {"zeroLengthEdges", "Edges with no length.", "zero-length edge", "zero-length edges", {MeshIssue::ZeroLengthEdge}},
+        {"flippedNormals", "Faces wound against the rest of their shell, or closed shells facing inward.", "flipped face", "flipped faces", {MeshIssue::Flipped}},
+        {"ngons", "Faces with more than four sides. Listed as info: they are often meant to be there.", "n-gon", "n-gons", {MeshIssue::Ngon},
+         scene::diagnostics::Severity::Info},
+    };
+    return list;
+}
+
+/** Python that runs meshRepair on one mesh with only these checks on. */
+std::string repairCall(const std::string& path, const char* mode, const std::vector<MeshIssue>& on)
+{
+    std::string s = "from lila import ops\nops.meshRepair(" + json(path).dump() + ", mode='" + mode + "', removeLoose=False";
+    for (size_t i = 0; i < kIssueCount; ++i)
+        s += std::format(", {}={}", issueName(MeshIssue(i)), std::ranges::find(on, MeshIssue(i)) != on.end() ? "True" : "False");
+    return s + ")";
+}
+
+/** The meshes checkMeshes goes through: those given or under what is given, else every one in the scene. Instances count once. */
+std::vector<scene::NodeId> meshesToCheck(Graph& g, const Args& a)
+{
+    std::vector<scene::NodeId> candidates;
+    if (a.positional.empty())
+        for (scene::NodeId id : g.nodes())
+            candidates.push_back(id);
+    else
+        for (const std::string& name : scene::meshObjects(a, "checkMeshes"))
+            candidates.push_back(meshArg(name, "checkMeshes").id());
+    std::vector<scene::NodeId> out;
+    std::set<scene::NodeId> seen;
+    for (scene::NodeId id : candidates)
+    {
+        const Node* n = g.node(id);
+        // A lattice's inner walls share edges by design.
+        if (!n || !n->type().isA("mesh") || n->type().isA("lattice"))
+            continue;
+        if (seen.insert(scene::instancing::root(g, id)).second)
+            out.push_back(id);
+    }
+    return out;
+}
+
+json checkMeshes(const Args& a)
+{
+    LILA_ZONE();
+
+    constexpr const char* kSource = "checkMeshes";
+    Graph& g = Graph::current();
+    RepairOptions options;
+    options.checks.fill(false);
+    std::vector<const SceneCheck*> checks;
+    for (const SceneCheck& c : sceneChecks())
+        if (a.get<bool>(c.flag, true))
+        {
+            checks.push_back(&c);
+            for (MeshIssue i : c.issues)
+                options.set(i, true);
+        }
+
+    const std::vector<scene::NodeId> meshes = meshesToCheck(g, a);
+    struct Job
+    {
+        scene::NodeId id;
+        MeshPtr mesh;
+        std::vector<Index> counts; // per check
+    };
+    std::vector<Job> found, batch;
+    progress::Scope scope("Checking Meshes", double(meshes.size()), progress::Cancellable);
+    size_t batchEdges = 0;
+    auto flush = [&] {
+        tbb::parallel_for(size_t(0), batch.size(), [&](size_t i) {
+            const MeshIssues issues = findIssues(*batch[i].mesh, options);
+            for (const SceneCheck* c : checks)
+            {
+                Index n = 0;
+                for (MeshIssue k : c->issues)
+                    n += issues.count(k);
+                batch[i].counts.push_back(n);
+            }
+            scope.step();
+        });
+        for (Job& j : batch)
+        {
+            j.mesh.reset();
+            if (std::ranges::any_of(j.counts, [](Index n) { return n > 0; }))
+                found.push_back(std::move(j));
+        }
+        batch.clear();
+        batchEdges = 0;
+    };
+    for (scene::NodeId id : meshes)
+    {
+        scope.checkCancel();
+        MeshPtr mesh = scene::modifiers::cage(g, id);
+        if (!mesh)
+        {
+            scope.step();
+            continue;
+        }
+        // Batches stay small enough that a scene bigger than memory never has many of its meshes held at once.
+        batchEdges += mesh->numEdges();
+        batch.push_back({id, std::move(mesh), {}});
+        if (batch.size() >= 256 || batchEdges > 4'000'000)
+            flush();
+    }
+    flush();
+    scope.checkCancel();
+
+    scene::diagnostics::clear(kSource);
+    json out = json::object();
+    for (const Job& j : found)
+    {
+        const std::string path = g.fullPath(j.id);
+        for (size_t i = 0; i < checks.size(); ++i)
+        {
+            if (!j.counts[i])
+                continue;
+            const SceneCheck& c = *checks[i];
+            scene::diagnostics::Issue issue;
+            issue.source = kSource;
+            issue.severity = c.severity;
+            issue.target = path;
+            issue.object = path;
+            issue.node = j.id;
+            issue.message = std::format("{} {}", j.counts[i], j.counts[i] == 1 ? c.one : c.many);
+            issue.select = repairCall(path, "select", c.issues);
+            issue.fix = repairCall(path, "repair", c.issues);
+            scene::diagnostics::report(std::move(issue));
+            out[path][c.flag] = j.counts[i];
+        }
+    }
+    log::info("checkMeshes: {} of {} meshes have issues", found.size(), meshes.size());
+    return out;
+}
+
+std::vector<FlagDef> sceneCheckFlags()
+{
+    std::vector<FlagDef> flags;
+    for (const SceneCheck& c : sceneChecks())
+        flags.push_back({c.flag, "", ArgType::Bool, true, c.doc});
     return flags;
 }
 
@@ -1284,6 +1448,18 @@ void registerCommands()
         },
     });
     ops::setAdjustable("meshRepair");
+
+    ops::registerCommand({
+        .name = "checkMeshes",
+        .doc = "Check every mesh in the scene for broken geometry, or only the objects given. Changes nothing. What it finds is "
+               "listed in the Validation panel, where clicking an issue selects the bad components and Fix repairs them. "
+               "Returns the counts per check for each mesh with issues.",
+        .positionalDoc = "objects",
+        .flags = sceneCheckFlags(),
+        .undoable = false,
+        .run = checkMeshes,
+        .examples = {"checkMeshes()", "checkMeshes(ngons=False)"},
+    });
 
     ops::registerCommand({
         .name = "voxelRemesh",
