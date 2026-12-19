@@ -6855,14 +6855,18 @@ def mute(*objects: Any, attribute: Any | None = None, disable: bool | None = Non
         query: Return whether the first channel is muted. Short form q. Default False.
     """
 
-def namingConvention(*objects: Any, enable: bool | None = None, mode: str | None = None, uniqueNames: bool | None = None, check: bool | None = None, fix: bool | None = None, e: bool | None = None, m: str | None = None, un: bool | None = None, c: bool | None = None, f: bool | None = None) -> Any:
-    """Naming rules for this workspace (.lila/naming.json). Query with no flags. check lists violations and fix renames them, even when enforcement is off. check and fix cover the given objects and their descendants, or the whole scene. Referenced nodes keep their names.
+def namingConvention(*objects: Any, enable: bool | None = None, mode: str | None = None, uniqueNames: bool | None = None, settings: Any | None = None, reset: bool | None = None, scene: bool | None = None, user: bool | None = None, check: bool | None = None, fix: bool | None = None, e: bool | None = None, m: str | None = None, un: bool | None = None, set: Any | None = None, s: bool | None = None, u: bool | None = None, c: bool | None = None, f: bool | None = None) -> Any:
+    """Naming rules: your preferences, which the workspace (.lila/naming.json) and then the scene can override one setting at a time. Query with no flags. check lists violations and fix renames them, even when enforcement is off. check and fix cover the given objects and their descendants, or the whole scene. Referenced nodes keep their names.
 
     Args:
         objects: [objects].
-        enable: Turn enforcement on or off for the workspace (user prefs if none open). Short form e.
+        enable: Turn enforcement on or off, where it is set now (scene, else the open workspace, else your preferences). Short form e.
         mode: fix | warn | block. Short form m.
-        uniqueNames: Make names unique across the whole scene, not just among siblings (workspace, else user prefs). Short form un.
+        uniqueNames: Make names unique across the whole scene, not just among siblings. Short form un.
+        settings: Settings to change, shaped like the query's result: {'rules': {'joint': 'camelCase'}}. None goes back to what it overrides. Short form set.
+        reset: Drop everything the workspace (or with scene or user, that one) sets. Default False.
+        scene: Change or query the scene's own overrides, saved with it. Short form s. Default False.
+        user: Change or query your preferences rather than the workspace's overrides. Short form u. Default False.
         check: Return [[node, expectedName], ...] for names that break the rules. Short form c. Default False.
         fix: Rename every node that breaks the rules. Short form f. Default False.
     """
