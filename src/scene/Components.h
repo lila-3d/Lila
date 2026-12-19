@@ -53,6 +53,11 @@ LILA_SCENE_API const char* modeName(ComponentMode m);
 LILA_SCENE_API std::vector<NodeId> wholeObjects();
 /** The object selection without wholeObjects: what the component mode works on. */
 LILA_SCENE_API std::vector<NodeId> liveSelection();
+/**
+ * The meshes whose components can be picked: those in liveSelection and those under its groups. A mesh parented under a
+ * selected mesh is an object of its own and is left out.
+ */
+LILA_SCENE_API std::vector<NodeId> hilitedMeshes();
 LILA_SCENE_API ComponentMode modeFromName(const std::string& name); // throws std::invalid_argument
 
 LILA_SCENE_API const std::map<NodeId, Ids>& selected(ComponentMode kind);

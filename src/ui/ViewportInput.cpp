@@ -39,7 +39,7 @@ std::string modeTarget(const std::vector<std::string>& hits)
         return {};
     if (scene::components::mode() == scene::ComponentMode::Object)
         return g.selection() == std::vector<scene::NodeId>{n->id()} ? std::string() : n->path();
-    const std::vector<scene::NodeId> live = uv::meshesUnder(g, scene::components::liveSelection());
+    const std::vector<scene::NodeId> live = scene::components::hilitedMeshes();
     return std::ranges::find(live, n->id()) == live.end() ? n->path() : std::string();
 }
 } // namespace

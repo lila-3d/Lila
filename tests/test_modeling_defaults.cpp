@@ -5,6 +5,7 @@
 #include "ops/Command.h"
 #include "geo/Attribute.h"
 #include "geo/Mesh.h"
+#include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/Isolation.h"
 #include "scene/MeshNodes.h"
@@ -463,6 +464,28 @@ TEST_CASE("splitRings modifier selection can be edited, applied and cancelled")
     CHECK_THROWS(run("splitRingsApplySelection", {{"args", {plane}}}));
     run("splitRingsCancelSelection", {{"args", {plane}}});
     CHECK(faces(plane) == 8);
+}
+
+TEST_CASE("component mode on a mesh leaves the meshes parented under it alone")
+{
+    run("newScene");
+    const std::string parent = run("polyCube")[0];
+    const std::string child = run("polyCube")[0];
+    const std::string group = run("group", {{"args", {parent}}});
+    scene::Graph& g = scene::Graph::current();
+    const scene::NodeId parentId = g.find(parent)->id(), childId = g.find(child)->id();
+    run("parent", {{"args", {child, g.path(parentId)}}});
+
+    run("select", {{"args", {g.path(parentId)}}});
+    run("selectMode", {{"args", {"face"}}});
+    CHECK(scene::components::hilitedMeshes() == std::vector<scene::NodeId>{parentId});
+    run("selectAllComponents");
+    CHECK(scene::components::selected(parentId, scene::ComponentMode::Face).size() == 6);
+    CHECK(scene::components::selected(childId, scene::ComponentMode::Face).empty());
+
+    run("selectMode", {{"args", {"object"}}});
+    run("select", {{"args", {group}}});
+    CHECK(scene::components::hilitedMeshes().size() == 2);
 }
 
 TEST_CASE("a selected group stands for the meshes under it")

@@ -259,6 +259,25 @@ std::vector<NodeId> liveSelection()
     return out;
 }
 
+std::vector<NodeId> hilitedMeshes()
+{
+    std::vector<NodeId> out;
+    const Graph& g = Graph::current();
+    std::set<NodeId> seen;
+    auto add = [&](NodeId id) {
+        if (const Node* n = g.node(id); n && n->type().isA("mesh") && seen.insert(id).second)
+            out.push_back(id);
+    };
+    for (NodeId id : liveSelection())
+    {
+        add(id);
+        if (const Node* n = g.node(id); n && !n->type().isA("mesh"))
+            for (NodeId d : g.descendants(id))
+                add(d);
+    }
+    return out;
+}
+
 void keepModeAfterCreate() { st().keepMode = true; }
 
 void setModeUndoable(ComponentMode m)
@@ -665,25 +684,6 @@ Ids convert(const geo::Mesh& m, ComponentMode from, const Ids& ids, ComponentMod
 
 namespace
 {
-/** Every mesh in the hilite set: the live selected meshes and the meshes under live selected groups. */
-std::vector<NodeId> hilitedMeshes()
-{
-    std::vector<NodeId> out;
-    Graph& g = Graph::current();
-    std::set<NodeId> seen;
-    auto add = [&](NodeId id) {
-        if (Node* n = g.node(id); n && n->type().isA("mesh") && seen.insert(id).second)
-            out.push_back(id);
-    };
-    for (NodeId id : liveSelection())
-    {
-        add(id);
-        for (NodeId d : g.descendants(id))
-            add(d);
-    }
-    return out;
-}
-
 Ids allIds(const geo::Mesh& m, ComponentMode k)
 {
     Ids all;

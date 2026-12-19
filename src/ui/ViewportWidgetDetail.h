@@ -390,7 +390,7 @@ inline std::vector<scene::NodeId> hilited(const scene::isolation::Set& iso)
     std::vector<scene::NodeId> out;
     const bool inherit = scene::inheritVisibility();
     // Meshes under a selected group count too; hidden ones only when selected themselves.
-    for (scene::NodeId id : uv::meshesUnder(g, scene::components::liveSelection()))
+    for (scene::NodeId id : scene::components::hilitedMeshes())
         if ((std::ranges::find(g.selection(), id) != g.selection().end() || viewportPickable(g, id, inherit)) && iso.shows(id))
             out.push_back(id);
     if (out.empty() && !scene::components::selectionHasPointNodes(g))
