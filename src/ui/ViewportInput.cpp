@@ -1,5 +1,7 @@
 #include "ui/ViewportWidgetDetail.h"
 
+#include <QLineF>
+
 namespace lila::ui
 {
 using namespace viewportDetail;
@@ -257,6 +259,7 @@ void ViewportWidget::mousePressEvent(QMouseEvent* e)
     }
     if (e->modifiers() & Qt::AltModifier)
     {
+        mAltPress = e->button() == Qt::LeftButton ? std::optional<QPointF>(e->position()) : std::nullopt;
         startNav(e->button() == Qt::LeftButton     ? Nav::Tumble
                  : e->button() == Qt::MiddleButton ? Nav::Track
                  : e->button() == Qt::RightButton  ? Nav::Dolly
@@ -500,6 +503,17 @@ void ViewportWidget::mouseReleaseEvent(QMouseEvent* e)
         submit();
         return;
     }
+    // Alt+click that never became a tumble goes to the tool (pick the painted joint), the camera left where it was.
+    if (const auto press = std::exchange(mAltPress, std::nullopt); press && mNav == Nav::Tumble && e->button() == Qt::LeftButton &&
+                                                                   QLineF(*press, e->position()).length() < 4.0)
+        if (ViewportTool* tool = viewportTools::active(); tool && tool->altClick(e->position(), viewInfo()))
+        {
+            applyCameraView(mNavStart);
+            commitCameraEdit();
+            mNav = Nav::None;
+            requestFrame();
+            return;
+        }
     if (mNav != Nav::None)
     {
         recordCamera(mNavStart);

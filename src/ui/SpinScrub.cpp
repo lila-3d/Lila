@@ -227,6 +227,7 @@ private:
         ScrubGesture::Target t;
         t.field = box;
         t.snap = true;
+        t.snapAcrossSpan = box->property(controls::kScrubSnapsToStep).toBool();
         t.decimals = d ? d->decimals() : 0;
         t.integer = !d || d->decimals() == 0;
         t.step = [b] {

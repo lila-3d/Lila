@@ -257,7 +257,7 @@ bool ScrubGesture::move(QMouseEvent* e)
     if (mT.integer)
         perPixel = std::min(perPixel, perStep);
     mTotal += dx * perPixel * scale;
-    mSnap = mT.snap && span <= 0.0 ? (mT.step ? mT.step() : 1.0) * scale : 0.0;
+    mSnap = mT.snap && (span <= 0.0 || mT.snapAcrossSpan) ? (mT.step ? mT.step() : 1.0) * scale : 0.0;
     mT.drag(mTotal, mSnap);
     wrapAtScreenEdge(at);
     return true;

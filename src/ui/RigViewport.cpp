@@ -43,6 +43,8 @@ namespace
 // Same grayscale ranks as locators: unselected, under a selected node, selected.
 const glm::vec4 kJointColor(0.02f, 0.02f, 0.02f, 1.0f);
 const glm::vec4 kChildOfSelectedJointColor(0.55f, 0.55f, 0.55f, 1.0f);
+uint64_t gPaintedJoint = 0;
+std::unordered_map<uint64_t, glm::vec4> gJointTints;
 const glm::vec4 kSelectedJointColor(0.95f, 0.95f, 0.95f, 1.0f);
 
 using scene::Joint;
@@ -232,6 +234,11 @@ void drawJoints(render::FrameState& s, OverlayPainter&, const ViewInfo&)
             continue;
         if (highlight && g.isSelected(id))
             styled.push_back({id, 1000, chainColor(0, chainLook)});
+        else if (auto tint = gJointTints.find(id); tint != gJointTints.end())
+            styled.push_back({id, 600, tint->second});
+        // The painted joint: a faint step toward the selection colour, enough to find it, not to compete with the weights.
+        else if (id == gPaintedJoint)
+            styled.push_back({id, 500, glm::mix(kJointColor, chainColor(0, chainLook), 0.3f)});
         else if (auto it = chain.find(id); it != chain.end())
             styled.push_back({id, 1000 - it->second, chainColor(it->second, chainLook), true});
         else
@@ -611,6 +618,22 @@ void registerRigActions()
         xray->checked = [] { return PrefStore::get().value<bool>("general", "/rig/xrayJoints", false); };
 }
 } // namespace
+
+void setJointTints(std::unordered_map<uint64_t, glm::vec4> tints)
+{
+    if (tints == gJointTints)
+        return;
+    gJointTints = std::move(tints);
+    viewportTools::requestRedraw();
+}
+
+void setPaintedJoint(uint64_t joint)
+{
+    if (gPaintedJoint == joint)
+        return;
+    gPaintedJoint = joint;
+    viewportTools::requestRedraw();
+}
 
 void registerRigViewport()
 {
