@@ -5,6 +5,7 @@
 #include "core/Profile.h"
 #include "geo/FoldEdges.h"
 #include "geo/Mesh.h"
+#include "geo/PickFollower.h"
 #include "scene/AutoBevel.h"
 #include "scene/Components.h"
 #include "scene/ExtrudeModifier.h"
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace lila::scene
 {
@@ -57,6 +59,11 @@ geo::DebevelOptions baseOptions(const Node& n)
     return o;
 }
 
+bool sameTopology(const geo::Mesh& m, const DebevelOverrides& o)
+{
+    return m.pointCapacity() == o.points && m.edgeCapacity() == o.edges && m.faceCapacity() == o.faces;
+}
+
 /** The hand-picked faces found on m. */
 void matchOverrides(const geo::Mesh& m, const Node& n, std::vector<Index>& add, std::vector<Index>& remove, int* lost)
 {
@@ -66,7 +73,7 @@ void matchOverrides(const geo::Mesh& m, const Node& n, std::vector<Index>& add, 
     if (!o || (o->add.empty() && o->remove.empty()))
         return;
     geo::FaceMatcher matcher(m);
-    const bool same = m.pointCapacity() == o->points && m.edgeCapacity() == o->edges && m.faceCapacity() == o->faces;
+    const bool same = sameTopology(m, *o);
     for (auto [refs, out] : {std::pair{&o->add, &add}, {&o->remove, &remove}})
         for (const geo::FaceRef& r : *refs)
         {
@@ -291,6 +298,54 @@ std::shared_ptr<const DebevelState> state(Graph& g, NodeId modifier)
         return nullptr;
     g.evaluate();
     return std::dynamic_pointer_cast<const DebevelState>(n->as<DataPtr>(kState));
+}
+
+void baseRemapped(Graph& g, Node& modifier, const geo::PickFollower& follow, const geo::Mesh& before, const geo::Mesh& base)
+{
+    if (!isDebevel(modifier))
+        return;
+    auto* o = dynamic_cast<const DebevelOverrides*>(modifier.as<DataPtr>(kOverrides).get());
+    if (!o || (o->add.empty() && o->remove.empty()))
+        return;
+    const geo::FaceMatcher matcher(before);
+    const bool same = sameTopology(before, *o);
+    auto followed = [&](const std::vector<geo::FaceRef>& refs) {
+        std::vector<Index> faces;
+        for (const geo::FaceRef& r : refs)
+            std::ranges::copy(follow.face(matcher.find(r, same)), std::back_inserter(faces));
+        std::ranges::sort(faces);
+        faces.erase(std::ranges::unique(faces).begin(), faces.end());
+        std::vector<geo::FaceRef> out;
+        for (Index f : faces)
+            out.push_back(geo::faceRef(base, f));
+        return out;
+    };
+    auto next = std::make_shared<DebevelOverrides>();
+    next->add = followed(o->add);
+    next->remove = followed(o->remove);
+    next->points = base.pointCapacity();
+    next->edges = base.edgeCapacity();
+    next->faces = base.faceCapacity();
+    g.setValue({modifier.id(), kOverrides, -1}, DataPtr(next));
+}
+
+int dropLost(Graph& g, Node& modifier)
+{
+    if (!isDebevel(modifier))
+        return 0;
+    auto* o = dynamic_cast<const DebevelOverrides*>(modifier.as<DataPtr>(kOverrides).get());
+    const MeshPtr in = modifier.as<MeshPtr>(kInMesh);
+    if (!o || !in)
+        return 0;
+    const geo::FaceMatcher matcher(*in);
+    const bool same = sameTopology(*in, *o);
+    auto next = std::make_shared<DebevelOverrides>(*o);
+    size_t dropped = 0;
+    for (auto* refs : {&next->add, &next->remove})
+        dropped += std::erase_if(*refs, [&](const geo::FaceRef& r) { return matcher.find(r, same) == geo::kInvalid; });
+    if (dropped > 0)
+        g.setValue({modifier.id(), kOverrides, -1}, DataPtr(next));
+    return int(dropped);
 }
 
 void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m)

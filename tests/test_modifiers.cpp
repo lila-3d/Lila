@@ -4,7 +4,11 @@
 
 #include "ops/Command.h"
 #include "ops/Undo.h"
+#include "geo/Mesh.h"
+#include "scene/ExtrudeModifier.h"
+#include "scene/Graph.h"
 #include "scene/LastOp.h"
+#include "scene/Modifiers.h"
 
 #include <filesystem>
 
@@ -379,4 +383,86 @@ TEST_CASE("weighted normals modifier shades big faces flat beside a bevel")
         });
     }
     CHECK(flatCorners == 24);
+}
+
+TEST_CASE("a pick on deleted geometry goes, and one on a split edge or face covers every piece")
+{
+    run("newScene");
+    std::string cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    const int top = faceOnAxis(cube, 1, 1.0);
+    run("selectComponents", {{"args", {cube}}, {"faces", {top, faceOnAxis(cube, 1, -1.0)}}});
+    const std::string mod = run("addModifier", {{"args", {cube}}, {"kind", "extrude"}, {"params", {{"thickness", 30.0}}}});
+    auto picks = [&] {
+        scene::Graph& g = scene::Graph::current();
+        g.evaluate();
+        const auto* c = scene::extrudeModifier::storedComponents(*g.find(mod));
+        REQUIRE(c);
+        return int(c->edges ? c->edgeRefs.size() : c->faces.size());
+    };
+    auto lost = [&] { return run("getAttr", {{"args", {mod + ".lostComponents"}}}).get<int>(); };
+    CHECK(picks() == 2);
+
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    run("deleteComponents");
+    CHECK(picks() == 1);
+    CHECK(lost() == 0);
+    CHECK(extent(cube, 1).first == doctest::Approx(-80.0));
+    run("undo");
+    CHECK(picks() == 2);
+    CHECK(extent(cube, 1).second == doctest::Approx(80.0));
+
+    // A loop cut through both picked faces: both halves of each still extrude.
+    scene::Graph& g = scene::Graph::current();
+    const scene::MeshPtr cage = scene::modifiers::cage(g, g.find(cube)->id());
+    int across = -1;
+    for (geo::Index e = 0; e < cage->edgeCapacity(); ++e)
+        if (cage->edgeValid(e) && cage->position(cage->edgePoint(e, 0)).y > 49.0 && cage->position(cage->edgePoint(e, 1)).y > 49.0)
+            across = int(e);
+    REQUIRE(across >= 0);
+    run("polyKnife", {{"mesh", cube}, {"loopEdge", across}});
+    CHECK(lost() == 0);
+    CHECK(picks() == 4);
+    CHECK(extent(cube, 1).second == doctest::Approx(80.0));
+    // No part of the top stays down at the cube's own height.
+    const json cut = run("meshData", {{"args", {cube}}});
+    for (const json& f : cut["faces"])
+    {
+        bool flatTop = true;
+        for (const json& p : f)
+            flatTop &= std::abs(cut["points"][p.get<int>()][1].get<double>() - 50.0) < 1e-6;
+        CHECK_FALSE(flatTop);
+    }
+}
+
+TEST_CASE("an inset of a picked face keeps the pick on the inner face")
+{
+    run("newScene");
+    std::string cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    const int top = faceOnAxis(cube, 1, 1.0);
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    run("addModifier", {{"args", {cube}}, {"kind", "extrude"}, {"params", {{"thickness", 30.0}}}});
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    run("polyInset", {{"thickness", 20.0}});
+    // 5 sides, 4 border faces, and the inner face raised on 4 walls.
+    CHECK(faces(cube) == 5 + 4 + 5);
+}
+
+TEST_CASE("clearLostPicks drops only the picks that match nothing")
+{
+    run("newScene");
+    std::string cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    const int top = faceOnAxis(cube, 1, 1.0);
+    run("addModifier", {{"args", {cube}}, {"kind", "subdivision"}});
+    run("selectComponents", {{"args", {cube}}, {"faces", {top, faceOnAxis(cube, 1, -1.0)}}});
+    const std::string mod = run("addModifier", {{"args", {cube}}, {"kind", "extrude"}, {"params", {{"thickness", 30.0}}}});
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    run("deleteComponents");
+    CHECK(run("getAttr", {{"args", {mod + ".lostComponents"}}}) == 1);
+    const json shown = run("meshData", {{"args", {cube}}});
+    CHECK(run("clearLostPicks", {{"args", {cube}}}) == 1);
+    CHECK(run("getAttr", {{"args", {mod + ".lostComponents"}}}) == 0);
+    CHECK(run("meshData", {{"args", {cube}}}) == shown);
+    CHECK(run("clearLostPicks", {{"args", {mod}}}) == 0);
+    run("undo");
+    CHECK(run("getAttr", {{"args", {mod + ".lostComponents"}}}) == 1);
 }

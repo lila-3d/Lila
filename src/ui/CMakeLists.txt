@@ -38,6 +38,7 @@ lila_module(lila_ui UI
     CodeEdit.cpp CodeEdit.h ExpressionEdit.cpp ExpressionEdit.h FontPicker.cpp FontPicker.h NodePicker.cpp NodePicker.h MultilineEdit.cpp MultilineEdit.h
     AutoBevelUi.cpp AutoBevelUi.h
     SplitRingsUi.cpp SplitRingsUi.h
+    LostPicks.cpp LostPicks.h
     SmartJoinUi.cpp SmartJoinUi.h
     Camera.cpp
     ChannelBox.cpp ChannelBox.h

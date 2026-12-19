@@ -31,6 +31,7 @@ lila_module(lila_geo Scene
     OpsLoop.cpp
     CapJoint.cpp
     CapUvs.cpp
+    PickFollower.cpp
     Pieces.cpp
     PlyIO.cpp
     PointWeld.cpp

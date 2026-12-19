@@ -474,6 +474,25 @@ void registerStackCommands()
     });
 
     ops::registerCommand({
+        .name = "clearLostPicks",
+        .doc = "Drop the hand-picked edges and faces modifiers (auto bevel, extrude, split rings, debevel) no longer find on their "
+               "input mesh. Picks that still match stay. Returns how many were dropped.",
+        .positionalDoc = "modifiers or meshes",
+        .run = [](const Args& a) -> json {
+            Graph& g = graph();
+            int dropped = 0;
+            for (const std::string& name : withGroupMeshes(a.objects()))
+            {
+                Node* n = g.find(name);
+                const std::vector<NodeId> mods = n && n->type().isA("mesh") ? stack(g, n->id()) : std::vector<NodeId>{modifierNamed(name, "clearLostPicks").id()};
+                for (NodeId id : mods)
+                    dropped += dropLostPicks(g, id);
+            }
+            return dropped;
+        },
+    });
+
+    ops::registerCommand({
         .name = "showExportMesh",
         .doc = "Show meshes as they export: every modifier's viewport state takes its export state, so a Subdivision left off in the "
                "viewport but on for export runs in both, and baked maps preview on the mesh they were baked for. Returns the "

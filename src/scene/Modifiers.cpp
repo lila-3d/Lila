@@ -8,6 +8,7 @@
 #include "geo/Mesh.h"
 #include "geo/Normals.h"
 #include "geo/Ops.h"
+#include "geo/PickFollower.h"
 #include "geo/Pieces.h"
 #include "geo/Reduce.h"
 #include "geo/Topology.h"
@@ -359,11 +360,29 @@ void setCreateHook(const std::string& type, std::function<void(Graph&, Node& mod
     createHooks()[type] = std::move(hook);
 }
 
-void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base)
+void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const MeshPtr& before, const geo::Mesh& base)
 {
-    autoBevel::baseRemapped(g, mesh, remap, base);
-    extrudeModifier::baseRemapped(g, mesh, remap, base);
-    splitRingsModifier::baseRemapped(g, mesh, remap, base);
+    const std::vector<NodeId> s = stack(g, mesh);
+    if (s.empty() || !before)
+        return;
+    Node& mod = *g.node(s.front());
+    const geo::PickFollower follow(*before, base, remap);
+    autoBevel::baseRemapped(g, mod, follow, *before, base);
+    extrudeModifier::baseRemapped(g, mod, follow, *before, base);
+    splitRingsModifier::baseRemapped(g, mod, follow, *before, base);
+    debevel::baseRemapped(g, mod, follow, *before, base);
+}
+
+int dropLostPicks(Graph& g, NodeId modifier)
+{
+    g.evaluate();
+    Node& mod = *g.node(modifier);
+    const int dropped = autoBevel::dropLost(g, mod) + debevel::dropLost(g, mod) + extrudeModifier::dropLost(g, mod);
+    // Marks number the stored components, so they are made again.
+    if (dropped > 0)
+        if (const NodeId mesh = meshOf(g, modifier); mesh != kNoNode)
+            remark(g, mod, mesh);
+    return dropped;
 }
 
 void baseTransformed(Graph& g, NodeId mesh, const glm::dmat4& m)

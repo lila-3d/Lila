@@ -185,14 +185,12 @@ Selection selection(Graph& g, NodeId modifier)
     return out;
 }
 
-void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base)
+void baseRemapped(Graph& g, Node& modifier, const geo::PickFollower& follow, const geo::Mesh& before, const geo::Mesh& base)
 {
-    std::vector<NodeId> s = modifiers::stack(g, mesh);
-    if (s.empty() || !isSplitRings(*g.node(s.front())))
+    if (!isSplitRings(modifier))
         return;
-    Node& mod = *g.node(s.front());
-    if (DataPtr next = extrudeModifier::remapComponents(dynamic_cast<const ExtrudeComponents*>(mod.as<DataPtr>(splitRingsImpl::kComponents).get()), remap, base))
-        g.setValue({mod.id(), splitRingsImpl::kComponents, -1}, next);
+    if (DataPtr next = extrudeModifier::followComponents(extrudeModifier::storedComponents(modifier), follow, before, base))
+        g.setValue({modifier.id(), splitRingsImpl::kComponents, -1}, next);
 }
 
 void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m)

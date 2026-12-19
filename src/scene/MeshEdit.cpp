@@ -205,8 +205,9 @@ json editSelected(const char* label, ComponentMode kind, const EditFn& fn, bool 
                 newSel[int(r.kind) - 1][node] = std::move(mapped);
         }
         auto edited = std::make_shared<geo::Mesh>(std::move(mesh));
+        const MeshPtr old = std::get<MeshPtr>(g.storedValue(base));
         g.setValue(base, MeshPtr(edited));
-        modifiers::baseRemapped(g, node, remap, *edited);
+        modifiers::baseRemapped(g, node, remap, old, *edited);
         objectSets::meshRemapped(g, node, remap);
     }
     components::setAll(newSel[0], newSel[1], newSel[2]);

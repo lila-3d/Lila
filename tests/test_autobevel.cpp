@@ -588,3 +588,32 @@ TEST_CASE("freezeTransforms carries picked edges, extruded faces and stored norm
         if (base->faceValid(f))
             base->forEachFaceCorner(f, [&](Index c) { CHECK(glm::dot(glm::dvec3(normals[c]), base->faceNormal(f)) > 0.5); });
 }
+
+TEST_CASE("auto bevel picks follow a split edge and go with a deleted one")
+{
+    run("newScene");
+    std::string cube = run("polyCube")[0];
+    std::string mod = run("autoBevel", {{"args", {cube}}, {"mode", "manual"}})[0];
+    const geo::Mesh in = *inputOf(mod);
+    const glm::dvec3 a = in.position(in.edgePoint(0, 0)), b = in.position(in.edgePoint(0, 1));
+    pickEdge(cube, mod, a, b);
+    auto info = [&] { return run("bevelEdgeInfo", {{"args", {mod}}}); };
+    CHECK(info()["count"] == 1);
+
+    run("polyKnife", {{"mesh", cube}, {"points", {{{"edge", edgeAt(*inputOf(mod), a, b)}, {"t", 0.3}}}}});
+    CHECK(info()["count"] == 2);
+    CHECK(info()["lost"] == 0);
+    run("undo");
+    CHECK(info()["count"] == 1);
+
+    const geo::Mesh whole = *inputOf(mod);
+    std::vector<Index> touching;
+    for (Index f = 0; f < whole.faceCapacity(); ++f)
+        for (Index p : whole.facePoints(f))
+            if (glm::length(whole.position(p) - a) < 1e-6)
+                touching.push_back(f);
+    run("selectComponents", {{"args", {cube}}, {"faces", touching}});
+    run("deleteComponents");
+    CHECK(info()["count"] == 0);
+    CHECK(info()["lost"] == 0);
+}

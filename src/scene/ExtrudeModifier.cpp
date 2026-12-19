@@ -4,6 +4,7 @@
 #include "core/Profile.h"
 #include "geo/Mesh.h"
 #include "geo/Ops.h"
+#include "geo/PickFollower.h"
 #include "geo/Pieces.h"
 #include "geo/Symmetry.h"
 #include "scene/AttrBuilders.h"
@@ -138,6 +139,21 @@ std::vector<Index> findEach(const geo::Mesh& m, const ExtrudeComponents& c, bool
         exact &= f != geo::kInvalid;
     }
     return out;
+}
+
+/** Per stored component one face or edge of m marked as it, or kInvalid. Empty when m holds no marks of the modifier. */
+std::vector<Index> markedEach(const geo::Mesh& m, const ExtrudeComponents& c, NodeId modifier)
+{
+    const std::span<const int32_t> marks = (c.edges ? m.edgeAttrs() : m.faceAttrs()).get<int32_t>(markLayer(modifier));
+    std::vector<Index> out(c.edges ? c.edgeRefs.size() : c.faces.size(), geo::kInvalid);
+    bool any = false;
+    for (Index i = 0; i < Index(marks.size()); ++i)
+        if (marks[i] > 0 && size_t(marks[i]) <= out.size() && (c.edges ? m.edgeValid(i) : m.faceValid(i)))
+        {
+            out[size_t(marks[i]) - 1] = i;
+            any = true;
+        }
+    return any ? out : std::vector<Index>();
 }
 
 void removeMarks(geo::AttributeSet& attrs)
@@ -418,14 +434,34 @@ std::optional<Resolved> resolve(Graph& g, NodeId modifier)
     return r;
 }
 
-void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base)
+void baseRemapped(Graph& g, Node& modifier, const geo::PickFollower& follow, const geo::Mesh& before, const geo::Mesh& base)
 {
-    std::vector<NodeId> s = modifiers::stack(g, mesh);
-    if (s.empty() || !isExtrude(*g.node(s.front())))
+    if (!isExtrude(modifier))
         return;
-    Node& mod = *g.node(s.front());
-    if (DataPtr next = remapComponents(dynamic_cast<const ExtrudeComponents*>(mod.as<DataPtr>(ExtrudeModifierNode::kComponents).get()), remap, base))
-        g.setValue({mod.id(), ExtrudeModifierNode::kComponents, -1}, next);
+    if (DataPtr next = followComponents(storedComponents(modifier), follow, before, base))
+        g.setValue({modifier.id(), ExtrudeModifierNode::kComponents, -1}, next);
+}
+
+int dropLost(Graph& g, Node& modifier)
+{
+    const ExtrudeComponents* c = storedComponents(modifier);
+    const MeshPtr in = static_cast<ModifierNode&>(modifier).as<MeshPtr>(static_cast<ModifierNode&>(modifier).inAttr);
+    if (!c || !in)
+        return 0;
+    bool exact = true;
+    std::vector<Index> found = findEach(*in, *c, exact);
+    // Marks stand in as a whole when any is missing, as in resolveComponents.
+    if (const std::vector<Index> marked = exact ? std::vector<Index>() : markedEach(*in, *c, modifier.id()); !marked.empty())
+        found = marked;
+    auto next = std::make_shared<ExtrudeComponents>(*c);
+    auto keep = [&](auto& refs) {
+        size_t i = 0;
+        return std::erase_if(refs, [&](const auto&) { return found[i++] == geo::kInvalid; });
+    };
+    const size_t dropped = c->edges ? keep(next->edgeRefs) : keep(next->faces);
+    if (dropped > 0)
+        g.setValue({modifier.id(), modifier.type().attrIndex("components"), -1}, DataPtr(next));
+    return int(dropped);
 }
 
 DataPtr transformComponents(const ExtrudeComponents* c, const glm::dmat4& m)
@@ -448,33 +484,17 @@ void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m)
         g.setValue({modifier.id(), ExtrudeModifierNode::kComponents, -1}, next);
 }
 
-DataPtr remapComponents(const ExtrudeComponents* c, const geo::MeshRemap& remap, const geo::Mesh& base)
+DataPtr followComponents(const ExtrudeComponents* c, const geo::PickFollower& follow, const geo::Mesh& before, const geo::Mesh& base)
 {
-    // Ids taken on some other topology were already matched by position; the remap can't say where they went.
-    if (!c || c->faceCount > remap.faces.size() || c->edgeCount > remap.edges.size())
+    if (!c)
         return nullptr;
-    auto next = std::make_shared<ExtrudeComponents>(*c);
-    next->pointCount = base.pointCapacity();
-    next->edgeCount = base.edgeCapacity();
-    next->faceCount = base.faceCapacity();
-    for (ExtrudeComponents::FaceRef& r : next->faces)
-    {
-        const Index f = r.face < remap.faces.size() ? remap.faces[r.face] : geo::kInvalid;
-        // Gone: only its centre can find it again.
-        if (f == geo::kInvalid || !base.faceValid(f))
-            r.face = geo::kInvalid;
-        else
-            r = {f, base.faceCentroid(f)};
-    }
-    for (geo::EdgeRef& r : next->edgeRefs)
-    {
-        const Index e = r.edge < remap.edges.size() ? remap.edges[r.edge] : geo::kInvalid;
-        if (e == geo::kInvalid || !base.edgeValid(e))
-            r.edge = r.p0 = r.p1 = geo::kInvalid;
-        else
-            r = geo::edgeRef(base, e);
-    }
-    return next;
+    bool exact = true;
+    std::vector<Index> ids;
+    for (Index id : findEach(before, *c, exact))
+        std::ranges::copy(c->edges ? follow.edge(id) : follow.face(id), std::back_inserter(ids));
+    std::ranges::sort(ids);
+    ids.erase(std::ranges::unique(ids).begin(), ids.end());
+    return ExtrudeComponents::take(base, c->edges, ids);
 }
 
 void registerTypes()

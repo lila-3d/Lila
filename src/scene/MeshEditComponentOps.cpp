@@ -523,8 +523,9 @@ void registerMeshEditComponentCommands()
                         it->second = std::move(kept);
             Ids mapped = remapIds(welded, remap.points);
             auto edited = std::make_shared<geo::Mesh>(std::move(mesh));
+            const MeshPtr old = std::get<MeshPtr>(g.storedValue(base));
             g.setValue(base, MeshPtr(edited));
-            modifiers::baseRemapped(g, n.id(), remap, *edited);
+            modifiers::baseRemapped(g, n.id(), remap, old, *edited);
             objectSets::meshRemapped(g, n.id(), remap);
             components::setAll(sel[0], sel[1], sel[2]);
             return mapped;

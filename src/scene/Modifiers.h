@@ -124,8 +124,15 @@ LILA_SCENE_API NodeId meshOf(Graph& g, NodeId modifier);
 /** Runs as addModifier creates a modifier of the type, before it is wired in, so it can take context such as the selected components. */
 LILA_SCENE_API void setCreateHook(const std::string& type, std::function<void(Graph&, Node& modifier, NodeId mesh)> hook);
 
-/** A direct edit compacted the base mesh: modifiers holding component ids on it follow them. Records undo with the edit. */
-LILA_SCENE_API void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base);
+/**
+ * A direct edit compacted the base mesh: picks of the first modifier in the stack follow their edges and faces, onto every
+ * piece of a split one, and go when theirs was deleted. Picks higher up are left, since changing a modifier below can bring
+ * theirs back. Records undo with the edit.
+ */
+LILA_SCENE_API void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const MeshPtr& before, const geo::Mesh& base);
+
+/** Drops a modifier's picks that match nothing on its input. Returns how many went. */
+LILA_SCENE_API int dropLostPicks(Graph& g, NodeId modifier);
 
 /** The base mesh's points were transformed: modifiers that remember components by position follow them. Records undo with the edit. */
 LILA_SCENE_API void baseTransformed(Graph& g, NodeId mesh, const glm::dmat4& m);

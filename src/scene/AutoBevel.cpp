@@ -5,6 +5,7 @@
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "geo/Mesh.h"
+#include "geo/PickFollower.h"
 #include "geo/Pieces.h"
 #include "geo/Ops.h"
 #include "scene/Components.h"
@@ -378,30 +379,43 @@ NodeId meshOf(Graph& g, NodeId modifier)
     return kNoNode;
 }
 
-void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base)
+void baseRemapped(Graph& g, Node& modifier, const geo::PickFollower& follow, const geo::Mesh& before, const geo::Mesh& base)
 {
-    std::vector<NodeId> s = modifiers::stack(g, mesh);
-    if (s.empty() || !isAutoBevel(*g.node(s.front())))
+    if (!isAutoBevel(modifier))
         return;
-    Node& mod = *g.node(s.front());
-    auto* o = dynamic_cast<const BevelOverrides*>(mod.as<DataPtr>(kOverrides).get());
+    auto* o = dynamic_cast<const BevelOverrides*>(modifier.as<DataPtr>(kOverrides).get());
     if (!o || (o->add.empty() && o->remove.empty()))
         return;
+    const geo::EdgeMatcher matcher(before);
+    const bool same = sameTopology(before, *o);
+    auto followed = [&](const std::vector<geo::EdgeRef>& refs) {
+        std::vector<Index> edges;
+        for (const geo::EdgeRef& r : refs)
+            std::ranges::copy(follow.edge(matcher.find(r, same)), std::back_inserter(edges));
+        std::ranges::sort(edges);
+        edges.erase(std::ranges::unique(edges).begin(), edges.end());
+        return edges;
+    };
+    g.setValue({modifier.id(), kOverrides, -1}, DataPtr(overridesFor(base, followed(o->add), followed(o->remove))));
+}
+
+int dropLost(Graph& g, Node& modifier)
+{
+    if (!isAutoBevel(modifier))
+        return 0;
+    auto* o = dynamic_cast<const BevelOverrides*>(modifier.as<DataPtr>(kOverrides).get());
+    const MeshPtr in = modifier.as<MeshPtr>(kInMesh);
+    if (!o || !in)
+        return 0;
+    const geo::EdgeMatcher matcher(*in);
+    const bool same = sameTopology(*in, *o);
     auto next = std::make_shared<BevelOverrides>(*o);
-    next->points = base.pointCapacity();
-    next->edges = base.edgeCapacity();
-    next->faces = base.faceCapacity();
+    size_t dropped = 0;
     for (auto* refs : {&next->add, &next->remove})
-        for (geo::EdgeRef& r : *refs)
-        {
-            Index e = r.edge < remap.edges.size() ? remap.edges[r.edge] : geo::kInvalid;
-            // Gone: keep the old ids out of the way so only its position can find it again.
-            if (e == geo::kInvalid || !base.edgeValid(e))
-                r.edge = r.p0 = r.p1 = geo::kInvalid;
-            else
-                r = geo::edgeRef(base, e);
-        }
-    g.setValue({mod.id(), kOverrides, -1}, DataPtr(next));
+        dropped += std::erase_if(*refs, [&](const geo::EdgeRef& r) { return matcher.find(r, same) == geo::kInvalid; });
+    if (dropped > 0)
+        g.setValue({modifier.id(), kOverrides, -1}, DataPtr(next));
+    return int(dropped);
 }
 
 void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m)
