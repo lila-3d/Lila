@@ -914,6 +914,14 @@ std::vector<attributeEditor::Section*> extraSections()
 }
 } // namespace
 
+bool attributeEditor::showsAttr(const scene::Node& node, const std::string& attr)
+{
+    for (const AttrFilter* f : filters().all())
+        if (f->shows && node.type().isA(f->typeName) && !f->shows(node, attr))
+            return false;
+    return true;
+}
+
 Registry<attributeEditor::AttrFilter>& attributeEditor::filters()
 {
     static Registry<AttrFilter>& r = []() -> Registry<AttrFilter>& {

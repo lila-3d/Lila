@@ -179,7 +179,7 @@ CurveToolkit::CurveToolkit(QWidget* parent) : QWidget(parent)
                     push("curve.stitch", "Stitch", body), push("curve.pipeRouteTool", "Route Tool", body), push("curve.pipeSupports", "Supports", body)},
                    {"curve.pipe", "curve.cable", "curve.carveChannel", "curve.pipePresetPipe", "curve.pipePresetHose", "curve.pipePresetCable",
                     "curve.pipePresetConduit", "curve.strapPresetStrap", "curve.strapPresetRope", "curve.strapPresetTape", "curve.strapPresetMetalBand",
-                    "curve.strapPresetZipTie"},
+                    "curve.strapPresetZipTie", "curve.strapPresetBeads", "curve.strapPresetPrayerBeads", "curve.strapBead"},
                    2, body));
 
     add("Deform",

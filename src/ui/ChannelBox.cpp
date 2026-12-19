@@ -5,6 +5,8 @@
 #include "ui/Controls.h"
 #include "ui/DrivePopover.h"
 #include "ui/Tools.h"
+#include "ui/AttributeEditor.h"
+#include "curve/StrapNode.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -1568,7 +1570,12 @@ std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
     scene::PlugRef bottom = inputs.empty() ? scene::PlugRef{lead, scene::MeshNode::kInMesh, -1}
                                            : scene::PlugRef{inputs.back(), 0, -1};
     if (auto src = g.source(bottom); src && g.node(src->node) && !g.node(src->node)->type().dag)
+    {
         inputs.push_back(src->node);
+        if (const scene::Node* strap = g.node(src->node); strap->type().name == "curveStrap")
+            if (const scene::Node* path = curve::strapPathNodeOf(g, *strap))
+                inputs.push_back(path->id());
+    }
     for (scene::NodeId id : inputs)
     {
         scene::Node* in = g.node(id);
