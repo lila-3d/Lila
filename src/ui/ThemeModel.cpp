@@ -175,7 +175,7 @@ const Pairs kLight = {
     {"iconNormal", "#2a4470"},     {"iconActive", "#05215b"},     {"iconDisabled", "#9aaabd"},     {"viewportBackground", "#6b7787"},
     {"grid", "#c6d0dc"},           {"gridAxisX", "#8a3434"},      {"gridAxisZ", "#34508a"},        {"wireframe", "#1a2233"},
     {"wireSelected", "#5ce6a5"},   {"wirePreselect", "#f2d16b"},  {"wireUnderSelected", "#3fa07a"}, {"componentWire", "#73c7ff"},
-    {"curve", "#e7eff7"},
+    {"curve", "#e7eff7"},          {"wireCollision", "#ff8c1a"},
     {"componentPoint", "#f26bc7"}, {"componentSelected", "#fff226"}, {"componentHover", "#ff2e2e"}, {"axisX", "#e5534b"},
     {"axisY", "#6cc24a"},          {"axisZ", "#4a8fe5"},          {"manipNeutral", "#c8d2de"},     {"manipActive", "#ffd84a"},
     {"hudText", "#ffffff"},        {"keyTick", "#d0362c"},        {"nodeBody", "#e7eff7"},         {"nodeHeader", "#b8cbe0"},
