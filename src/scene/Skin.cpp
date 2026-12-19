@@ -2073,22 +2073,65 @@ void registerSkinCommandsImpl()
 
     ops::registerCommand({
         .name = "goToBindPose",
-        .doc = "Put a skinned mesh's joints back where they were bound.",
-        .positionalDoc = "mesh",
+        .doc = "Put joints back where they were bound. Give skinned meshes, or joints to reset every skin bound to their "
+               "skeletons.",
+        .positionalDoc = "objects...",
         .run = [](const Args& a) -> json {
             LILA_ZONE();
 
             Graph& g = graph();
             auto objs = a.objects();
             if (objs.empty())
-                throw CommandError("goToBindPose: give a skinned mesh");
-            NodeId skin = skin::resolve(g, objs.back(), "goToBindPose");
-            auto infs = skin::influences(g, skin);
+                throw CommandError("goToBindPose: give a skinned mesh or a joint");
+            std::vector<NodeId> skins;
+            auto addSkin = [&](NodeId sk) {
+                if (std::find(skins.begin(), skins.end(), sk) == skins.end())
+                    skins.push_back(sk);
+            };
+            for (const std::string& name : objs)
+            {
+                Node* n = g.find(name);
+                if (!n || !rig::isJoint(*n))
+                {
+                    addSkin(skin::resolve(g, name, "goToBindPose"));
+                    continue;
+                }
+                // The joint's whole skeleton, from its topmost joint down.
+                NodeId root = n->id();
+                for (NodeId p = g.parent(root); p != kNoNode && g.node(p) && rig::isJoint(*g.node(p)); p = g.parent(p))
+                    root = p;
+                std::unordered_set<NodeId> skeleton{root};
+                std::vector<NodeId> todo{root};
+                while (!todo.empty())
+                {
+                    NodeId j = todo.back();
+                    todo.pop_back();
+                    for (NodeId c : g.children(j))
+                        if (skeleton.insert(c).second)
+                            todo.push_back(c);
+                }
+                const size_t before = skins.size();
+                for (NodeId id : g.nodes())
+                    if (dynamic_cast<const SkinClusterNode*>(g.node(id)))
+                        for (const skin::Influence& i : skin::influences(g, id))
+                            if (skeleton.contains(i.joint))
+                            {
+                                addSkin(id);
+                                break;
+                            }
+                if (skins.size() == before)
+                    throw CommandError("goToBindPose: no skin is bound to " + n->path() + "'s skeleton");
+            }
+            // Each joint once, from the first skin that has it, parents before children.
+            std::unordered_set<NodeId> seen;
+            std::vector<skin::Influence> infs;
+            for (NodeId sk : skins)
+                for (const skin::Influence& i : skin::influences(g, sk))
+                    if (i.joint != kNoNode && seen.insert(i.joint).second)
+                        infs.push_back(i);
             std::vector<std::pair<int, const skin::Influence*>> order;
             for (const auto& i : infs)
             {
-                if (i.joint == kNoNode)
-                    continue;
                 int depth = 0;
                 for (NodeId p = g.parent(i.joint); p != kNoNode; p = g.parent(p))
                     ++depth;

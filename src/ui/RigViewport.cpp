@@ -465,7 +465,7 @@ void registerRigActions()
     add("rig.unbindSkin", "Unbind Skin", [] { command("unbindSkin"); }, "unbindSkin()",
         "Removes the selected mesh's skinning. The mesh returns to its bind shape.");
     add("rig.goToBindPose", "Go to Bind Pose", [] { command("goToBindPose"); }, "goToBindPose()",
-        "Puts the skinned mesh's joints back where they were when bound.");
+        "Puts the selected skinned mesh's joints, or the selected joint's whole skeleton, back where they were when bound.");
     add("rig.paintWeights", "Paint Skin Weights", [] { startWeightPaint(); }, "", "Paint how strongly each joint moves the selected skinned mesh.");
     add("rig.mirrorSkinWeights", "Mirror Skin Weights", [] { command("mirrorSkinWeights"); }, "mirrorSkinWeights()",
         "Copies weights from one side of the mesh to the matching joints on the other.");
