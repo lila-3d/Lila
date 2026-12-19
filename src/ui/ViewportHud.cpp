@@ -3,7 +3,6 @@
 
 #include "core/PrefStore.h"
 #include "core/Profile.h"
-#include "geo/Manifold.h"
 #include "geo/Mesh.h"
 #include "scene/Anim.h"
 #include "scene/Components.h"
@@ -76,7 +75,7 @@ bool itemDefault(std::string_view item)
         return PrefStore::get().value<bool>("general", "/viewport/polyCount", true);
     if (item == "viewSwitcher")
         return viewportDisplay::viewSwitcherDefault();
-    return item == "cameraNames" || item == "viewAxis" || item == "viewCube" || item == "symmetry" || item == "softSelect" || item == "nonManifold";
+    return item == "cameraNames" || item == "viewAxis" || item == "viewCube" || item == "symmetry" || item == "softSelect" || item == "meshIssues";
 }
 
 /** Whether a part of the item being built is on, by part id. */
@@ -371,17 +370,18 @@ Block texelBlock(scene::Graph& g, const PartOn& on)
 }
 
 /**
- * Non-manifold edges and points on the selected meshes' base meshes, counted again only when a topology changes. Large
- * meshes are counted on a worker thread, so a topology edit never stalls the frame; the readout waits for the count.
+ * Mesh faults on the selected meshes' base meshes. Faults in the connectivity are counted again only when a topology
+ * changes, the rest when the mesh does. Large meshes are counted on a worker thread, so an edit never stalls the frame;
+ * the readout keeps the last counts until the new ones are in.
  */
-class NonManifoldCache
+class MeshFaultCache
 {
 public:
     /** Sets pending while a count is still running. */
-    std::pair<uint64_t, uint64_t> get(scene::Graph& g, bool& pending)
+    scene::hud::MeshFaults get(scene::Graph& g, const scene::hud::MeshFaults& checks, bool& pending)
     {
         std::map<scene::NodeId, Entry> kept;
-        uint64_t edges = 0, points = 0;
+        scene::hud::MeshFaults total;
         for (scene::Node* n : selectedMeshes(g))
         {
             // A lattice's inner walls share edges by design. Counting must never read a paged-out mesh back in.
@@ -390,46 +390,80 @@ public:
             const scene::MeshPtr mesh = scene::modifiers::cage(g, n->id());
             if (!mesh)
                 continue;
-            Entry e = mEntries.contains(n->id()) ? mEntries[n->id()] : Entry{};
-            // One count per mesh at a time: a topology that changes every frame waits for the running one.
-            const bool running = e.count && !e.count->done.load(std::memory_order_acquire);
-            if (!running && (!e.count || e.topology != mesh->topologyId()))
-                e = {mesh->topologyId(), start(mesh)};
-            kept[n->id()] = e;
-            if (!e.count->done.load(std::memory_order_acquire))
-            {
-                pending = true;
-                continue;
-            }
-            edges += e.count->edges;
-            points += e.count->points;
+            Entry& e = kept[n->id()];
+            if (auto it = mEntries.find(n->id()); it != mEntries.end())
+                e = std::move(it->second);
+            const bool sameTopology = e.topology.mesh && e.topology.topologyId == mesh->topologyId();
+            total += e.topology.update(mesh, checks.topologyOnly(), sameTopology, pending);
+            total += e.shape.update(mesh, checks.shapeOnly(), e.shape.mesh == mesh.get() && !e.shape.alive.expired(), pending);
         }
         mEntries = std::move(kept);
-        return {edges, points};
+        return total;
     }
 
 private:
     struct Count
     {
         std::atomic<bool> done{false};
-        uint64_t edges = 0, points = 0;
+        scene::hud::MeshFaults faults;
+    };
+
+    /** One group of checks on one mesh. */
+    struct Slot
+    {
+        const geo::Mesh* mesh = nullptr;
+        std::weak_ptr<const geo::Mesh> alive;
+        uint64_t topologyId = 0;
+        scene::hud::MeshFaults checks;
+        std::shared_ptr<Count> running;
+        scene::hud::MeshFaults shown;
+
+        scene::hud::MeshFaults update(const scene::MeshPtr& now, const scene::hud::MeshFaults& wanted, bool same, bool& pending)
+        {
+            if (wanted == scene::hud::MeshFaults{})
+            {
+                *this = {};
+                return {};
+            }
+            collect();
+            // One count per mesh at a time: a mesh that changes every frame waits for the running one.
+            if (!running && (!same || checks != wanted))
+            {
+                if (checks != wanted)
+                    shown = {};
+                mesh = now.get();
+                alive = now;
+                topologyId = now->topologyId();
+                checks = wanted;
+                running = start(now, wanted);
+                collect();
+            }
+            pending |= running != nullptr;
+            return shown;
+        }
+
+        void collect()
+        {
+            if (running && running->done.load(std::memory_order_acquire))
+            {
+                shown = running->faults;
+                running.reset();
+            }
+        }
     };
     struct Entry
     {
-        uint64_t topology = 0;
-        std::shared_ptr<Count> count;
+        Slot topology, shape;
     };
 
-    static std::shared_ptr<Count> start(const scene::MeshPtr& mesh)
+    static std::shared_ptr<Count> start(const scene::MeshPtr& mesh, const scene::hud::MeshFaults& checks)
     {
         auto c = std::make_shared<Count>();
-        auto work = [c, mesh] {
-            const geo::NonManifold bad = geo::findNonManifold(*mesh);
-            c->edges = bad.edges.size();
-            c->points = bad.touching;
+        auto work = [c, mesh, checks] {
+            c->faults = scene::hud::countFaults(*mesh, checks);
             c->done.store(true, std::memory_order_release);
         };
-        if (mesh->numEdges() < 100000)
+        if (mesh->numEdges() < 30000)
             work();
         else
             std::thread(std::move(work)).detach();
@@ -439,25 +473,40 @@ private:
     std::map<scene::NodeId, Entry> mEntries;
 };
 
-/** Shown only while the selection has some, so a clean mesh adds nothing to the view. */
-Block nonManifoldBlock(scene::Graph& g, const PartOn& on, bool& pending)
+/** One row per kind of fault the selection has, so a clean mesh adds nothing to the view. */
+Block meshIssuesBlock(scene::Graph& g, int panel, const PartOn& on, bool& pending)
 {
-    static NonManifoldCache cache;
-    const auto [edges, points] = cache.get(g, pending);
-    if (!edges && !points)
-        return {};
-    QStringList parts;
-    if (edges)
-        parts << count(edges) + (edges == 1 ? " edge" : " edges");
-    if (points)
-        parts << count(points) + (points == 1 ? " point" : " points");
-    Row row{"Non-Manifold:", {parts.join(", ")}};
+    // Per panel: views can look for different faults.
+    static std::map<int, MeshFaultCache> caches;
+    const scene::hud::MeshFaults checks{.nonManifoldEdges = on("nonManifold"),
+                                        .lamina = on("lamina"),
+                                        .flipped = on("flipped"),
+                                        .ngons = on("ngons"),
+                                        .zeroAreaFaces = on("zeroArea"),
+                                        .zeroLengthEdges = on("zeroLength")};
+    const scene::hud::MeshFaults found = caches[panel].get(g, checks, pending);
+
+    std::optional<glm::vec4> ink;
     if (on("red"))
     {
         const QColor c = themeColor("issueError");
-        row.ink = glm::vec4(c.redF(), c.greenF(), c.blueF(), kAlpha);
+        ink = glm::vec4(c.redF(), c.greenF(), c.blueF(), kAlpha);
     }
-    return {row};
+    Block b;
+    auto amount = [](uint64_t n, const char* one) { return count(n) + " " + one + (n == 1 ? "" : "s"); };
+    auto row = [&](const char* label, const QStringList& parts) {
+        if (!parts.isEmpty())
+            b.push_back({.label = label, .values = {parts.join(", ")}, .ink = ink});
+    };
+    auto faces = [&](uint64_t n) { return n ? QStringList{amount(n, "face")} : QStringList{}; };
+    auto edges = [&](uint64_t n) { return n ? QStringList{amount(n, "edge")} : QStringList{}; };
+    row("Non-Manifold:", edges(found.nonManifoldEdges) + (found.nonManifoldPoints ? QStringList{amount(found.nonManifoldPoints, "point")} : QStringList{}));
+    row("Lamina:", faces(found.lamina));
+    row("Zero-Area:", faces(found.zeroAreaFaces));
+    row("Zero-Length:", edges(found.zeroLengthEdges));
+    row("Flipped:", faces(found.flipped));
+    row("N-Gons:", faces(found.ngons));
+    return b;
 }
 
 Block objectBlock(scene::Graph& g, const Context& ctx, const PartOn& on)
@@ -640,9 +689,10 @@ const std::vector<Item>& items()
         {"selectionDetails", "Selection Details", "The selection mode and how much is selected.", {{"mode", "Select Mode"}, {"selected", "Selected"}}},
         {"texelDensity", "Texel Density", "Texel density of the selected mesh, or of its selected faces, for the HUD's texture size.",
          {{"density", "Texel Density"}, {"size", "Texture Size"}}},
-        {"nonManifold", "Non-Manifold", "Edges with three or more faces, and points where parts touch at a single vertex, on the selected meshes. "
-                                        "Shows only when there are some. Mesh > Select Mesh Issues selects them.",
-         {{"red", "Show in Red"}}},
+        {"meshIssues", "Mesh Issues", "Broken geometry on the selected meshes. Shows only when there is some. "
+                                      "Mesh > Select Mesh Issues selects it, with the same checks in its options.",
+         {{"nonManifold", "Non-Manifold"}, {"lamina", "Lamina Faces"}, {"zeroArea", "Zero-Area Faces"}, {"zeroLength", "Zero-Length Edges"},
+          {"flipped", "Flipped Faces"}, {"ngons", "N-Gons"}, {"red", "Show in Red"}}},
         {"objectDetails", "Object Details", "Name, type, visibility, smoothness and camera distance of the lead selected object.",
          {{"name", "Object"}, {"type", "Type"}, {"visibility", "Visibility"}, {"distance", "Distance From Camera"}, {"smoothness", "Smoothness"},
           {"count", "Selected Objects"}}},
@@ -881,8 +931,8 @@ bool draw(OverlayPainter& p, const Context& ctx)
         topLeft.place(selectionBlock(g, ctx, parts("selectionDetails")));
     if (on("texelDensity"))
         topLeft.place(texelBlock(g, parts("texelDensity")));
-    if (on("nonManifold"))
-        topLeft.place(nonManifoldBlock(g, parts("nonManifold"), pending));
+    if (on("meshIssues"))
+        topLeft.place(meshIssuesBlock(g, ctx.panel, parts("meshIssues"), pending));
 
     // The top-right stack drops below the top-left one when the view is too narrow for both side by side.
     Block right;
