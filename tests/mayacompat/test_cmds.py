@@ -157,7 +157,7 @@ class Attributes(Case):
         self.assertNotIn("visibility", cmds.listAttr("t", keyable=True))
 
     def test_unsupported_is_named(self):
-        with self.assertRaisesRegex(maya.LilaUnsupportedError, "cmds.ls: flag 'live'.*Report Issue"):
+        with self.assertRaisesRegex(maya.LilaUnsupportedError, "cmds.ls: flag 'live'.*Request Feature"):
             cmds.ls(live=True)
         self.assertFalse(hasattr(cmds, "noSuchCommand"))
 
