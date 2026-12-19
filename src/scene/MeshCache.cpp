@@ -90,7 +90,7 @@ AttrDef cacheAttr(std::string name, PlugType type, PlugValue def, uint32_t flags
     return {.name = std::move(name), .type = type, .defaultValue = std::move(def), .flags = flags, .doc = std::move(doc)};
 }
 
-std::vector<NodeId> meshArgs(Graph& g, const Args& a, const char* cmd)
+std::vector<NodeId> meshArgs(const Args& a, const char* cmd)
 {
     std::vector<NodeId> out;
     for (const std::string& name : withGroupMeshes(a.objects()))
@@ -233,7 +233,7 @@ void registerCommands()
                   {"name", "", T::String, nullptr, "Name for the deformers."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
-            const std::vector<NodeId> meshes = meshArgs(g, a, "bakeMeshCache");
+            const std::vector<NodeId> meshes = meshArgs(a, "bakeMeshCache");
             const anim::Playback& pb = anim::playback();
             const int start = a.has("start") ? a.get<int>("start") : int(std::lround(anim::frameOf(pb.minTime)));
             const int end = a.has("end") ? a.get<int>("end") : int(std::lround(anim::frameOf(pb.maxTime)));
