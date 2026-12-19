@@ -418,8 +418,8 @@ void registerRenamePanel()
                               log::warn("{}", e.what());
                           }
                       },
-                  .doc = "New and renamed objects follow the naming conventions as they are named (for this workspace, else for "
-                         "you).",
+                  .doc = "New and renamed objects follow the naming conventions as they are named (for the scene if it sets this "
+                         "itself, else the workspace, else you).",
                   .python = "namingConvention(enable=True)",
                   .checked = [] { return scene::Graph::current().namingPolicy().enabled; }});
 }

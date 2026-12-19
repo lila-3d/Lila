@@ -56,6 +56,7 @@
 #include "slots/Slots.h"
 #include "scene/RenderSettings.h"
 #include "scene/Rig.h"
+#include "scene/Naming.h"
 #include "scene/SceneData.h"
 #include "scene/SceneGraph.h"
 #include "scene/SceneScripts.h"
@@ -238,7 +239,7 @@ NodeId walkFromGhost(const Graph& g, const WalkGhost& ghost, const std::string& 
 
 void loadNamingPolicy()
 {
-    Graph::current().setNamingPolicy(NamingPolicy::fromJson(PrefStore::get().merged("naming")));
+    Graph::current().setNamingPolicy(NamingPolicy::fromJson(naming::settings()));
 }
 
 void registerTransformCommands();
@@ -330,30 +331,59 @@ void registerCommands()
         if (file == "naming")
             loadNamingPolicy();
     });
+    data::onChanged("naming", loadNamingPolicy);
 
     ops::registerCommand({
         .name = "namingConvention",
-        .doc = "Naming rules for this workspace (.lila/naming.json). Query with no flags. check lists violations and fix "
-               "renames them, even when enforcement is off. check and fix cover the given objects and their descendants, "
-               "or the whole scene. Referenced nodes keep their names.",
+        .doc = "Naming rules: your preferences, which the workspace (.lila/naming.json) and then the scene can override one "
+               "setting at a time. Query with no flags. check lists violations and fix renames them, even when enforcement is "
+               "off. check and fix cover the given objects and their descendants, or the whole scene. Referenced nodes keep "
+               "their names.",
         .positionalDoc = "[objects]",
         .flags = {
-            {"enable", "e", T::Bool, nullptr, "Turn enforcement on or off for the workspace (user prefs if none open)."},
+            {"enable", "e", T::Bool, nullptr, "Turn enforcement on or off, where it is set now (scene, else the open workspace, else your preferences)."},
             {"mode", "m", T::String, nullptr, "fix | warn | block"},
-            {"uniqueNames", "un", T::Bool, nullptr,
-             "Make names unique across the whole scene, not just among siblings (workspace, else user prefs)."},
+            {"uniqueNames", "un", T::Bool, nullptr, "Make names unique across the whole scene, not just among siblings."},
+            {"settings", "set", T::Any, nullptr,
+             "Settings to change, shaped like the query's result: {'rules': {'joint': 'camelCase'}}. None goes back to what it overrides."},
+            {"reset", "", T::Bool, false, "Drop everything the workspace (or with scene or user, that one) sets."},
+            {"scene", "s", T::Bool, false, "Change or query the scene's own overrides, saved with it."},
+            {"user", "u", T::Bool, false, "Change or query your preferences rather than the workspace's overrides."},
             {"check", "c", T::Bool, false, "Return [[node, expectedName], ...] for names that break the rules."},
             {"fix", "f", T::Bool, false, "Rename every node that breaks the rules."},
         },
         .run = [](const Args& a) -> json {
-            PrefScope scope = Workspace::get().isOpen() ? PrefScope::Workspace : PrefScope::User;
+            using naming::Scope;
+            const bool scene = a.get<bool>("scene"), user = a.get<bool>("user");
+            if (scene && user)
+                throw CommandError("namingConvention: scene and user are two different places, so give one");
+            const Scope shared = Workspace::get().isOpen() ? Scope::Workspace : Scope::User;
+            const Scope scope = scene ? Scope::Scene : user ? Scope::User : shared;
+            // Without a place named, a setting changes where it takes effect: one the scene overrides changes there.
+            const auto change = [&](const char* key, const json& value) {
+                const Scope now = naming::scopeOf(std::string("/") + key);
+                naming::set(!scene && !user && now == Scope::Scene ? Scope::Scene : scope, {{key, value}});
+            };
+            if (a.get<bool>("reset"))
+                naming::clear(scope);
             if (a.has("enable"))
-                PrefStore::get().set("naming", "/enabled", a.get<bool>("enable"), scope);
+                change("enabled", a.get<bool>("enable"));
             if (a.has("mode"))
-                PrefStore::get().set("naming", "/mode", a.get<std::string>("mode"), scope);
+                change("mode", a.get<std::string>("mode"));
             if (a.has("uniqueNames"))
-                PrefStore::get().set("naming", "/uniqueNames", a.get<bool>("uniqueNames"), scope);
-            if (a.has("enable") || a.has("mode") || a.has("uniqueNames"))
+                change("uniqueNames", a.get<bool>("uniqueNames"));
+            if (a.has("settings"))
+            {
+                const json changes = a.get<json>("settings");
+                if (!changes.is_object())
+                    throw CommandError("namingConvention: settings is a dict, like {'mode': 'warn'}");
+                const json known = NamingPolicy::defaults();
+                for (const auto& [key, value] : changes.items())
+                    if (!known.contains(key) || (known[key].is_object() && !value.is_object() && !value.is_null()))
+                        throw CommandError("namingConvention: no setting '" + key + "' of that kind. Query with no flags to see them");
+                naming::set(scope, changes);
+            }
+            if (a.get<bool>("reset") || a.has("enable") || a.has("mode") || a.has("uniqueNames") || a.has("settings"))
                 loadNamingPolicy();
 
             if (a.get<bool>("check") || a.get<bool>("fix"))
@@ -389,9 +419,7 @@ void registerCommands()
                 }
                 return out;
             }
-            json q = NamingPolicy::defaults();
-            q.merge_patch(PrefStore::get().merged("naming"));
-            return q;
+            return scene || user ? naming::overrides(scope) : naming::settings();
         },
     });
 
