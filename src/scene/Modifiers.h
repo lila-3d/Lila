@@ -77,9 +77,17 @@ LILA_SCENE_API bool feedsSubdivision(const ModifierNode& mod);
 
 /**
  * The modifier's input as it runs: the first modifier of a stack feeding a subdivision adds geo::addFitSpacing's layers,
- * so a Fit Surface subdivision measures island borders bunched as the modifiers before it bunch the uvs.
+ * so a Fit Surface subdivision measures island borders bunched as the modifiers before it bunch the uvs. Holds
+ * markedInput's marks too.
  */
 LILA_SCENE_API MeshPtr stackInput(const ModifierNode& mod, const MeshPtr& in);
+
+/** in with the components later modifiers in mod's stack stored marked on it, unless a modifier below already did. */
+LILA_SCENE_API MeshPtr markedInput(const ModifierNode& mod, const MeshPtr& in);
+/** markedInput on a mesh in place. */
+LILA_SCENE_API void markPicks(const ModifierNode& mod, geo::Mesh& m);
+/** mod's stored components changed: the modifiers of mesh's stack rerun to mark them. */
+LILA_SCENE_API void remark(Graph& g, const Node& mod, NodeId mesh);
 
 /** The storable plug holding the base mesh direct edits change. Bakes a procedural source into a stored one. */
 LILA_SCENE_API PlugRef editPlug(Graph& g, NodeId mesh);

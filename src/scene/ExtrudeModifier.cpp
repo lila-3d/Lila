@@ -97,11 +97,104 @@ bool componentsMatch(const geo::Mesh& m, const ExtrudeComponents& c)
 
 extrudeModifier::Resolved resolveOn(const geo::Mesh& m, const Node& n)
 {
-    return extrudeModifier::resolveComponents(m, dynamic_cast<const ExtrudeComponents*>(n.as<DataPtr>(ExtrudeModifierNode::kComponents).get()));
+    return extrudeModifier::resolveComponents(m, extrudeModifier::storedComponents(n), n.id());
 }
 } // namespace
 
-extrudeModifier::Resolved extrudeModifier::resolveComponents(const geo::Mesh& m, const ExtrudeComponents* c)
+namespace
+{
+constexpr std::string_view kMarkPrefix = "lila:picked:";
+
+std::string markLayer(NodeId modifier) { return std::string(kMarkPrefix) + std::to_string(modifier); }
+
+/** Per stored component the face or edge of m it is, or kInvalid. exact is false when any is missing or only part of an edge. */
+std::vector<Index> findEach(const geo::Mesh& m, const ExtrudeComponents& c, bool& exact)
+{
+    const bool same = componentsMatch(m, c);
+    std::vector<Index> out;
+    exact = true;
+    if (c.edges)
+    {
+        geo::EdgeMatcher matcher(m);
+        for (const geo::EdgeRef& ref : c.edgeRefs)
+        {
+            geo::EdgeMatch how = geo::EdgeMatch::Lost;
+            out.push_back(matcher.find(ref, same, &how));
+            exact &= how == geo::EdgeMatch::Id || how == geo::EdgeMatch::Position;
+        }
+        return out;
+    }
+    std::optional<CentreMatcher> matcher;
+    for (const ExtrudeComponents::FaceRef& ref : c.faces)
+    {
+        Index f = same && ref.face < m.faceCapacity() && m.faceValid(ref.face) ? ref.face : geo::kInvalid;
+        if (f == geo::kInvalid)
+        {
+            if (!matcher)
+                matcher.emplace(m);
+            f = matcher->find(ref.centre);
+        }
+        out.push_back(f);
+        exact &= f != geo::kInvalid;
+    }
+    return out;
+}
+
+void removeMarks(geo::AttributeSet& attrs)
+{
+    for (const std::string& name : attrs.names())
+        if (name.starts_with(kMarkPrefix))
+            attrs.remove(name);
+}
+
+bool hasMarks(const geo::AttributeSet& attrs)
+{
+    for (size_t i = 0; i < attrs.layerCount(); ++i)
+        if (std::string_view(attrs.layer(i).name()).starts_with(kMarkPrefix))
+            return true;
+    return false;
+}
+} // namespace
+
+const ExtrudeComponents* extrudeModifier::storedComponents(const Node& modifier)
+{
+    const int attr = modifier.type().attrIndex("components");
+    if (attr < 0 || modifier.type().attrs[size_t(attr)].type != PlugType::Data)
+        return nullptr;
+    return dynamic_cast<const ExtrudeComponents*>(modifier.as<DataPtr>(attr).get());
+}
+
+void extrudeModifier::markComponents(geo::Mesh& m, const Node& modifier)
+{
+    LILA_ZONE();
+
+    const ExtrudeComponents* c = storedComponents(modifier);
+    if (!c)
+        return;
+    bool exact = true;
+    const std::vector<Index> ids = findEach(m, *c, exact);
+    // The component's number plus one: 0 is what unmarked and newly made faces hold.
+    std::span<int32_t> marks = (c->edges ? m.edgeAttrs() : m.faceAttrs()).getOrAdd<int32_t>(markLayer(modifier.id()));
+    for (size_t i = 0; i < ids.size(); ++i)
+        if (ids[i] != geo::kInvalid)
+            marks[ids[i]] = int32_t(i) + 1;
+}
+
+bool extrudeModifier::hasMarks(const geo::Mesh& m, NodeId modifier)
+{
+    const std::string layer = markLayer(modifier);
+    return m.faceAttrs().has(layer) || m.edgeAttrs().has(layer);
+}
+
+bool extrudeModifier::hasMarks(const geo::Mesh& m) { return scene::hasMarks(m.faceAttrs()) || scene::hasMarks(m.edgeAttrs()); }
+
+void extrudeModifier::removeMarks(geo::Mesh& m)
+{
+    scene::removeMarks(m.faceAttrs());
+    scene::removeMarks(m.edgeAttrs());
+}
+
+extrudeModifier::Resolved extrudeModifier::resolveComponents(const geo::Mesh& m, const ExtrudeComponents* c, NodeId modifier)
 {
     LILA_ZONE();
 
@@ -113,35 +206,30 @@ extrudeModifier::Resolved extrudeModifier::resolveComponents(const geo::Mesh& m,
                 r.ids.push_back(f);
         return r;
     }
-    const bool same = componentsMatch(m, *c);
-    if (c->edges)
+    r.kind = c->edges ? ComponentMode::Edge : ComponentMode::Face;
+    bool exact = true;
+    const std::vector<Index> found = findEach(m, *c, exact);
+    if (!exact && modifier != kNoNode)
     {
-        r.kind = ComponentMode::Edge;
-        geo::EdgeMatcher matcher(m);
-        for (const geo::EdgeRef& ref : c->edgeRefs)
-            if (Index e = matcher.find(ref, same); e != geo::kInvalid)
-                r.ids.push_back(e);
-            else
-                ++r.lost;
-    }
-    else
-    {
-        std::optional<CentreMatcher> matcher;
-        for (const ExtrudeComponents::FaceRef& ref : c->faces)
-        {
-            Index f = same && ref.face < m.faceCapacity() && m.faceValid(ref.face) ? ref.face : geo::kInvalid;
-            if (f == geo::kInvalid)
+        const std::span<const int32_t> marks = (c->edges ? m.edgeAttrs() : m.faceAttrs()).get<int32_t>(markLayer(modifier));
+        std::vector<char> seen(found.size(), 0);
+        for (Index i = 0; i < Index(marks.size()); ++i)
+            if (marks[i] > 0 && size_t(marks[i]) <= seen.size() && (c->edges ? m.edgeValid(i) : m.faceValid(i)))
             {
-                if (!matcher)
-                    matcher.emplace(m);
-                f = matcher->find(ref.centre);
+                r.ids.push_back(i);
+                seen[size_t(marks[i]) - 1] = 1;
             }
-            if (f != geo::kInvalid)
-                r.ids.push_back(f);
-            else
-                ++r.lost;
+        if (!r.ids.empty())
+        {
+            r.lost = int(std::ranges::count(seen, 0));
+            return r;
         }
     }
+    for (Index id : found)
+        if (id != geo::kInvalid)
+            r.ids.push_back(id);
+        else
+            ++r.lost;
     std::sort(r.ids.begin(), r.ids.end());
     r.ids.erase(std::unique(r.ids.begin(), r.ids.end()), r.ids.end());
     return r;
@@ -172,8 +260,16 @@ static geo::Mesh extrudeRun(const geo::Mesh& in, const Node& n, int* lost)
     }
     else
     {
-        geo::extrudeFaces(m, r.ids, geo::ExtrudeOptions{n.as<double>(A::kThickness), n.as<bool>(A::kIndividual), nullptr, n.as<double>(A::kOffset), keepBack,
-                                                        glm::dmat3(n.as<glm::dmat4>(A::kMeshMatrix))});
+        const geo::ExtrudeResult made =
+            geo::extrudeFaces(m, r.ids, geo::ExtrudeOptions{n.as<double>(A::kThickness), n.as<bool>(A::kIndividual), nullptr, n.as<double>(A::kOffset),
+                                                            keepBack, glm::dmat3(n.as<glm::dmat4>(A::kMeshMatrix))});
+        // New faces copy the attributes of the face beside them, marks for later modifiers included, which are the cap's alone.
+        for (const std::string& layer : m.faceAttrs().names())
+            if (layer.starts_with(kMarkPrefix))
+                if (std::span<int32_t> marks = m.faceAttrs().get<int32_t>(layer); !marks.empty())
+                    for (const std::vector<Index>* ids : {&made.sides, &made.back})
+                        for (Index f : *ids)
+                            marks[f] = 0;
     }
     m.compact();
     return m;
@@ -201,7 +297,7 @@ void ExtrudeModifierNode::compute(const EvalContext&)
     try
     {
         int lost = 0;
-        geo::Mesh m = pieces::scoped(*in, *this, [&](const geo::Mesh& part) { return extrudeRun(part, *this, &lost); });
+        geo::Mesh m = pieces::scoped(*modifiers::markedInput(*this, in), *this, [&](const geo::Mesh& part) { return extrudeRun(part, *this, &lost); });
         setOutput(kLost, int64_t(lost));
         setOutput(kOutMesh, MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
     }

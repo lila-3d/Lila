@@ -257,6 +257,7 @@ geo::Mesh runStack(geo::Mesh m, std::span<const ModifierNode* const> mods, std::
     for (const ModifierNode* mod : mods)
         if (mod->as<bool>(mod->enabledAttr))
         {
+            modifiers::markPicks(*mod, m);
             m = pieces::scoped(m, *mod, [&](const geo::Mesh& part) { return mod->apply(part, *mod); });
             geo::pieces::keepRimsSharp(m);
             geo::pieces::holdJoints(m, joints, true);
@@ -359,7 +360,7 @@ public:
         }
         try
         {
-            setOutput(kOutMesh, MeshPtr(std::make_shared<geo::Mesh>(piecesResult(*in, *this, false))));
+            setOutput(kOutMesh, MeshPtr(std::make_shared<geo::Mesh>(piecesResult(*modifiers::markedInput(*this, in), *this, false))));
         }
         catch (const std::exception& e)
         {

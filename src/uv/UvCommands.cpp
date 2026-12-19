@@ -731,7 +731,9 @@ Stack exportStack(Node& n)
         else
             out.push_back({name, [mod](const geo::Mesh& in) {
                                scene::deformEval::CpuOnly cpu;
-                               return mod->apply(in, *mod);
+                               geo::Mesh marked = in;
+                               scene::modifiers::markPicks(*mod, marked);
+                               return mod->apply(marked, *mod);
                            }, subdivides});
     }
     // Inside a shaped edit (ShapedPoints) each modifier still runs in object space, so bevel widths and the like are its own.

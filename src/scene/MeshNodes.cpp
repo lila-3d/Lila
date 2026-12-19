@@ -16,6 +16,7 @@
 #include "geo/Primitives.h"
 #include "math/MathCore.h"
 #include "scene/AttrBuilders.h"
+#include "scene/ExtrudeModifier.h"
 #include "scene/Graph.h"
 #include "scene/Instancing.h"
 #include "scene/LastOp.h"
@@ -382,19 +383,21 @@ void MeshNode::compute(const EvalContext& ctx)
     Transform::compute(ctx);
     // A mesh still on disk stays there: outMesh reads it when something asks for it.
     if (paging::forward(*this, kInMesh, kOutMesh, [](MeshPtr m) -> MeshPtr {
-            if (!m || !geo::hasFitSpacing(*m))
+            if (!m || (!geo::hasFitSpacing(*m) && !extrudeModifier::hasMarks(*m)))
                 return m;
             auto copy = std::make_shared<geo::Mesh>(*m);
             geo::removeFitSpacing(*copy);
+            extrudeModifier::removeMarks(*copy);
             return copy;
         }))
         return;
     const MeshPtr& in = as<MeshPtr>(kInMesh);
-    // A stack whose subdivision is off or gone hands on the spacing layers its first modifier added.
-    if (in && geo::hasFitSpacing(*in))
+    // A stack hands on the marks its first modifier made for later ones, and spacing layers no subdivision took.
+    if (in && (geo::hasFitSpacing(*in) || extrudeModifier::hasMarks(*in)))
     {
         auto m = std::make_shared<geo::Mesh>(*in);
         geo::removeFitSpacing(*m);
+        extrudeModifier::removeMarks(*m);
         setOutput(kOutMesh, MeshPtr(std::move(m)));
         return;
     }

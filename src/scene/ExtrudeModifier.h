@@ -62,8 +62,21 @@ struct Resolved
 /** Evaluates the graph. Empty when the modifier has no input. */
 LILA_SCENE_API std::optional<Resolved> resolve(Graph& g, NodeId modifier);
 
-/** Finds stored components on m; none stored means every face. */
-LILA_SCENE_API Resolved resolveComponents(const geo::Mesh& m, const ExtrudeComponents* c);
+/**
+ * Finds stored components on m; none stored means every face. With a modifier, the marks markComponents left for it stand
+ * in when some can't be found exactly, so they come through a subdivision or bevel under it.
+ */
+LILA_SCENE_API Resolved resolveComponents(const geo::Mesh& m, const ExtrudeComponents* c, NodeId modifier = kNoNode);
+
+/** The components a modifier stores (extrude, split rings), or null. */
+LILA_SCENE_API const ExtrudeComponents* storedComponents(const Node& modifier);
+
+/** Marks on m, in a layer of the modifier's own, where each of its stored components is: attributes follow topology changes. */
+LILA_SCENE_API void markComponents(geo::Mesh& m, const Node& modifier);
+LILA_SCENE_API bool hasMarks(const geo::Mesh& m, NodeId modifier);
+/** Whether m holds marks for any modifier. */
+LILA_SCENE_API bool hasMarks(const geo::Mesh& m);
+LILA_SCENE_API void removeMarks(geo::Mesh& m);
 
 /** The mesh's selected faces, or edges in edge mode, with their mirror images under symmetry; null in object mode or with none. */
 LILA_SCENE_API DataPtr selectedComponents(Graph& g, NodeId mesh);

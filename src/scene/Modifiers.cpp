@@ -390,11 +390,15 @@ bool isSubdivision(const Node& n)
 }
 } // namespace
 
-bool feedsSubdivision(const ModifierNode& mod)
+namespace
 {
+/** The modifiers after mod in its stack, in every stack it feeds. */
+std::vector<const ModifierNode*> modifiersAfter(const ModifierNode& mod)
+{
+    std::vector<const ModifierNode*> out;
     const Graph* g = mod.graph();
     if (!g)
-        return false;
+        return out;
     std::vector<PlugRef> todo = g->destinations({mod.id(), mod.outAttr, -1});
     std::unordered_set<NodeId> seen;
     while (!todo.empty())
@@ -404,16 +408,52 @@ bool feedsSubdivision(const ModifierNode& mod)
         const ModifierNode* next = asModifier(g->node(p.node));
         if (!next || p.attr != next->inAttr || !seen.insert(next->id()).second)
             continue;
-        if (isSubdivision(*next))
-            return true;
+        out.push_back(next);
         for (const PlugRef& d : g->destinations({next->id(), next->outAttr, -1}))
             todo.push_back(d);
     }
-    return false;
+    return out;
 }
 
-MeshPtr stackInput(const ModifierNode& mod, const MeshPtr& in)
+/** The modifiers after mod whose stored components m has no marks for. */
+std::vector<const ModifierNode*> unmarked(const ModifierNode& mod, const geo::Mesh& m)
 {
+    std::vector<const ModifierNode*> out = modifiersAfter(mod);
+    std::erase_if(out, [&](const ModifierNode* n) { return !extrudeModifier::storedComponents(*n) || extrudeModifier::hasMarks(m, n->id()); });
+    return out;
+}
+} // namespace
+
+bool feedsSubdivision(const ModifierNode& mod)
+{
+    return std::ranges::any_of(modifiersAfter(mod), [](const ModifierNode* n) { return isSubdivision(*n); });
+}
+
+void markPicks(const ModifierNode& mod, geo::Mesh& m)
+{
+    for (const ModifierNode* n : unmarked(mod, m))
+        extrudeModifier::markComponents(m, *n);
+}
+
+MeshPtr markedInput(const ModifierNode& mod, const MeshPtr& in)
+{
+    if (!in || unmarked(mod, *in).empty())
+        return in;
+    auto m = std::make_shared<geo::Mesh>(*in, geo::Mesh::Share{});
+    markPicks(mod, *m);
+    return m;
+}
+
+void remark(Graph& g, const Node& mod, NodeId mesh)
+{
+    if (extrudeModifier::storedComponents(mod))
+        for (NodeId id : stack(g, mesh))
+            g.touch(id);
+}
+
+MeshPtr stackInput(const ModifierNode& mod, const MeshPtr& input)
+{
+    const MeshPtr in = markedInput(mod, input);
     if (!in || isSubdivision(mod) || geo::hasFitSpacing(*in) || !feedsSubdivision(mod))
         return in;
     auto m = std::make_shared<geo::Mesh>(*in, geo::Mesh::Share{});
@@ -679,6 +719,7 @@ void insert(Graph& g, Node& mod, NodeId mesh, PlugRef into)
     if (isSubdivision(mod))
         for (NodeId id : stack(g, mesh))
             g.touch(id);
+    remark(g, mod, mesh);
 }
 
 NodeId add(Graph& g, NodeId meshId, const std::string& kind, const json& params)
@@ -841,6 +882,12 @@ void registerCommands()
                 MeshPtr baked = n->as<MeshPtr>(mn->outAttr);
                 if (const MeshPtr jointed = above != kNoNode ? pieces::jointedThrough(g, above, n->id()) : nullptr)
                     baked = jointed;
+                if (baked && extrudeModifier::hasMarks(*baked))
+                {
+                    auto bare = std::make_shared<geo::Mesh>(*baked);
+                    extrudeModifier::removeMarks(*bare);
+                    baked = bare;
+                }
                 // Walk down to the source and drop every modifier below this one along the way.
                 PlugRef plug{n->id(), mn->inAttr, -1};
                 std::vector<NodeId> below;

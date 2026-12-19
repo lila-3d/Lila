@@ -7,6 +7,7 @@
 #include "geo/Mesh.h"
 #include "scene/AutoBevel.h"
 #include "scene/Components.h"
+#include "scene/ExtrudeModifier.h"
 #include "scene/Graph.h"
 #include "scene/Instancing.h"
 #include "scene/MeshNodes.h"
@@ -120,7 +121,7 @@ public:
         }
         try
         {
-            auto out = std::make_shared<geo::Mesh>(runDebevel(*in, *this, &st->result, &st->lost));
+            auto out = std::make_shared<geo::Mesh>(runDebevel(*modifiers::markedInput(*this, in), *this, &st->result, &st->lost));
             setOutput(kStrips, int64_t(st->result.strips));
             setOutput(kSkipped, int64_t(st->result.skipped));
             setOutput(kLostOverrides, int64_t(st->lost));

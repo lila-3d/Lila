@@ -177,6 +177,55 @@ TEST_CASE("extrude modifier keeps its faces through edits under it")
     CHECK(run("getAttr", {{"args", {mod + ".lostComponents"}}}) == 1);
 }
 
+TEST_CASE("extrude modifier follows its faces through a subdivision and bevel under it")
+{
+    run("newScene");
+    std::string cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    const int top = faceOnAxis(cube, 1, 1.0);
+    const std::string sub = run("addModifier", {{"args", {cube}}, {"kind", "subdivision"}});
+    const double before = extent(cube, 1).second;
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    const std::string mod = run("addModifier", {{"args", {cube}}, {"kind", "extrude"}, {"params", {{"thickness", 30.0}}}});
+    // The 4 quads of the top face, as one region with 8 border edges.
+    CHECK(faces(cube) == 24 + 8);
+    CHECK(run("getAttr", {{"args", {mod + ".lostComponents"}}}) == 0);
+    CHECK(extent(cube, 1).second > before + 20.0);
+
+    // A second one on the same pick takes the first's cap, not its sides.
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    run("addModifier", {{"args", {cube}}, {"kind", "extrude"}, {"params", {{"thickness", 30.0}}}});
+    CHECK(faces(cube) == 24 + 16);
+    run("undo");
+
+    // Deeper subdivision, and an edit of the cage, keep it on the face.
+    run("setAttr", {{"args", {sub + ".levels", 2}}});
+    CHECK(faces(cube) == 96 + 16);
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    run("deleteComponents");
+    CHECK(run("getAttr", {{"args", {mod + ".lostComponents"}}}) == 1);
+    run("undo");
+    CHECK(faces(cube) == 96 + 16);
+
+    run("newScene");
+    cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    run("addModifier", {{"args", {cube}}, {"kind", "bevel"}});
+    const int bevelled = faces(cube);
+    run("selectComponents", {{"args", {cube}}, {"faces", {faceOnAxis(cube, 1, 1.0)}}});
+    run("addModifier", {{"args", {cube}}, {"kind", "extrude"}, {"params", {{"thickness", 30.0}}}});
+    CHECK(faces(cube) > bevelled);
+    CHECK(extent(cube, 1).second == doctest::Approx(80.0));
+}
+
+TEST_CASE("extrude modifier grows whole edges through a subdivision under it")
+{
+    run("newScene");
+    std::string plane = run("polyPlane", {{"width", 100.0}, {"depth", 100.0}})[0];
+    run("addModifier", {{"args", {plane}}, {"kind", "subdivision"}});
+    run("selectComponents", {{"args", {plane}}, {"edges", {0}}});
+    run("addModifier", {{"args", {plane}}, {"kind", "extrude"}, {"params", {{"thickness", 0.0}, {"offset", 25.0}}}});
+    CHECK(faces(plane) == 4 + 2);
+}
+
 TEST_CASE("extrude modifier grows edges and follows symmetry")
 {
     run("newScene");

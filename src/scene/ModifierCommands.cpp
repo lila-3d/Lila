@@ -8,6 +8,7 @@
 #include "geo/Ops.h"
 #include "scene/DeformEval.h"
 #include "scene/Deformers.h"
+#include "scene/ExtrudeModifier.h"
 #include "scene/Graph.h"
 #include "scene/Instancing.h"
 #include "scene/MeshNodes.h"
@@ -329,10 +330,11 @@ MeshPtr exportMesh(Graph& g, NodeId mesh)
             keep = false;
         }
     }
-    if (cur && geo::hasFitSpacing(*cur))
+    if (cur && (geo::hasFitSpacing(*cur) || extrudeModifier::hasMarks(*cur)))
     {
         auto bare = std::make_shared<geo::Mesh>(*cur);
         geo::removeFitSpacing(*bare);
+        extrudeModifier::removeMarks(*bare);
         cur = bare;
     }
     if (keep && cur)
