@@ -11,6 +11,7 @@
 #include "render/Renderer.h"
 #include "scene/LightingChannels.h"
 #include "scene/Anim.h"
+#include "scene/ComponentPick.h"
 #include "scene/Graph.h"
 #include "scene/Light.h"
 #include "scene/Materials.h"
@@ -754,6 +755,16 @@ bool defaultMaterial()
 bool randomColors()
 {
     return PrefStore::get().value<bool>("general", kRandomColors, false);
+}
+
+bool collisionWireframe()
+{
+    return PrefStore::get().value<bool>("general", kCollisionWireframe, true);
+}
+
+bool isCollisionWire(const scene::Node& mesh)
+{
+    return scene::selectionMask::isCollisionName(mesh.name()) && collisionWireframe();
 }
 
 RandomPalette randomPalette()

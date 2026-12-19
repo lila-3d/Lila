@@ -117,6 +117,7 @@ std::optional<bool> viewportActionState(const std::string& id, const ViewportWid
         {"viewport.greyBaseColor", vd::kGreyBaseColor, false},
         {"viewport.smoothSubdivisions", vd::kSmoothSubdivisions, false},
         {"viewport.modifierEdges", vd::kModifierEdges, false},
+        {"viewport.collisionWireframe", vd::kCollisionWireframe, true},
         {"viewport.toggleEnvBackground", "/viewport/env/background", true},
         {"viewport.toggleToolbar", vd::kToolbar, true},
         {"viewport.grayscaleWeights", vd::kGrayscaleWeights, false},

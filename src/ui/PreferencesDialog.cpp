@@ -1268,6 +1268,8 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         toggleField(viewport, "Smooth preview keeps hard edges", vd::kSmoothHardEdges, false);
         toggleField(viewport, "Modifier edges while editing", vd::kModifierEdges, false);
         pageTip(viewport, "Draws a modifier's edges faintly while you edit the mesh under it.");
+        toggleField(viewport, "Collision as wireframe", vd::kCollisionWireframe, true);
+        pageTip(viewport, "Draws UCX_, UBX_, USP_ and UCP_ meshes as orange wireframes you can click through.");
         toggleField(viewport, "Hiding a parent hides its children", scene::kInheritVisibilityPref, true);
         sectionHeader(viewport, "Components");
         const vd::ComponentThickness thickness;

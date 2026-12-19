@@ -93,6 +93,8 @@ inline constexpr const char* kHideUnusedItems = "/viewport/toolbar/hideUnused";
 inline constexpr const char* kSmoothSubdivisions = "/viewport/smoothPreview/subdivisions";
 /** Component editing on a mesh with modifiers also draws the edges the modifiers add, faintly. */
 inline constexpr const char* kModifierEdges = "/viewport/modifierEdgesWhileEditing";
+/** Collision meshes (UCX_, UBX_, USP_, UCP_) draw as coloured wire, and clicks and snaps go through to what is inside. */
+inline constexpr const char* kCollisionWireframe = "/viewport/collisionWireframe";
 /** Smooth preview keeps normals split along hard edges; off, it shades smooth across them, like Maya. */
 inline constexpr const char* kSmoothHardEdges = "/viewport/smoothPreview/hardEdges";
 inline constexpr const char* kVertexColors = "/viewport/vertexColors"; // "off", "shaded" (multiplied in) or "unlit"
@@ -209,6 +211,9 @@ LILA_UI_API double frameInterval();
 /** Shaded meshes ignore their materials and draw the plain default one. */
 LILA_UI_API bool defaultMaterial();
 LILA_UI_API bool randomColors();
+LILA_UI_API bool collisionWireframe();
+/** Whether a mesh node is collision that draws as wire, so it is no surface to land on or hide behind. */
+LILA_UI_API bool isCollisionWire(const scene::Node& mesh);
 enum class RandomPalette
 {
     Contrast,

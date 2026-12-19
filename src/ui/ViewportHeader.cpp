@@ -1475,6 +1475,7 @@ void ViewportHeader::fillShowMenu(QMenu* m)
         row(viewOverlays::actionId(o.id));
     if (actions::find("deform.showMorphPaths"))
         row("deform.showMorphPaths");
+    row("viewport.collisionWireframe");
     row("viewport.isolate");
     hdrSubmenu(m, "Level of Detail", [this](QMenu* s) { lodDisplay::fillMenu(s, mView); });
 

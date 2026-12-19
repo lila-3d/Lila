@@ -1087,6 +1087,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"display.smoothOn", "circle"},
     {"viewport.smoothSubdivisions", "grid-4x4"},
     {"viewport.modifierEdges", "border-corner-rounded"},
+    {"viewport.collisionWireframe", "box-model"},
     {"viewport.show.curve", "vector-bezier"},
     {"viewport.show.mesh", "cube"},
     {"viewport.show.joint", "bone"},

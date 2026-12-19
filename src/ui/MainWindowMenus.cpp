@@ -547,7 +547,7 @@ void MainWindow::buildPanelMenus()
                                  "", "display.smoothOff", "display.smoothCage", "display.smoothOn", "viewport.smoothSubdivisions",
                                  "viewport.modifierEdges"});
     menus::addActions("panel.Show", {"display.hide", "display.show", "display.showLastHidden", "display.showAll", "", "viewport.isolate", "viewport.isolateAdd",
-                              "viewport.isolateRemove", "viewport.show.curve", "viewport.show.mesh", "viewport.show.collision", "viewport.show.joint",
+                              "viewport.isolateRemove", "viewport.show.curve", "viewport.show.mesh", "viewport.show.collision", "viewport.collisionWireframe", "viewport.show.joint",
                               "viewport.show.light", "viewport.show.locator", "rig.xrayJoints", "measure.toggleShow",
                               "viewport.toggleImagePlanes", "referenceOverlay.toggle", "", "viewport.toggleDebugDraw", "viewport.clearDebugDraw"});
     menus::addActions("panel.Renderer", {"window.renderSettings"});

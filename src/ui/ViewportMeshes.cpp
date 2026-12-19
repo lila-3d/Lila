@@ -31,6 +31,8 @@ struct MeshSettings
     bool render = false; // a render view: shaded, no wire, highlight, isolation or preselection
     heightfieldDisplay::Settings terrain; // terrains drawn from their heights, and how
     bool wireframe = false, wireOnShaded = false, showMaterials = false, smoothSubdivisions = false, inherit = false, maskShown = true, collisionShown = true;
+    bool collisionWire = false; // collision meshes draw as wire in their own colour
+    glm::vec4 collisionColor{0.0f};
     bool modifierEdges = false; // component editing draws the modifiers' added edges, faintly
     bool randomColors = false;
     viewportDisplay::RandomPalette randomPalette = viewportDisplay::RandomPalette::Contrast;
@@ -52,6 +54,7 @@ struct MeshEntry
     uint64_t pass = 0; // node->evaluatedPass() when built; 0 rebuilds on the next frame
     uint64_t settings = 0;
     bool hilite = false;
+    bool collision = false; // named as collision, as of the last frame
     std::vector<render::MeshDraw> draws; // empty when the node draws nothing
     /** Per draw: the edges a modifier added, drawn darker and without selection highlights. */
     std::vector<uint8_t> modifierWire;
@@ -256,12 +259,13 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
     if (proxy)
         iso = nullptr;
     e.hilite = hilite;
+    e.collision = scene::selectionMask::isCollisionName(n.name());
     e.draws.clear();
     e.modifierWire.clear();
     e.wireDeferred = false;
     e.shown.reset();
     e.heightfield.reset();
-    if (!hierarchy.visible(id) || (iso && !iso->shows(id)) || !(scene::selectionMask::isCollisionName(n.name()) ? set.collisionShown : set.maskShown))
+    if (!hierarchy.visible(id) || (iso && !iso->shows(id)) || !(e.collision ? set.collisionShown : set.maskShown))
         return;
     using scene::objectDisplay::State;
     const auto applies = [&](State s) { return scene::objectDisplay::source(g, id, s) != scene::kNoNode; };
@@ -355,17 +359,20 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
     const bool templated = layer.type == scene::displayLayers::DisplayType::Template;
     // A volume's mesh only bounds the medium the volume pass draws.
     const bool volume = shown && volumeDisplay::isVolumeMesh(*shown);
-    if (!set.wireframe && !wireOnly && !templated && !volume)
+    const bool collisionWire = e.collision && set.collisionWire;
+    if (!set.wireframe && !wireOnly && !templated && !collisionWire && !volume)
         d.flags |= render::DrawShaded;
-    const bool showsWire = set.wireframe || set.wireOnShaded || wireOnly || templated;
+    const bool showsWire = set.wireframe || set.wireOnShaded || wireOnly || templated || collisionWire;
     if (showsWire || hilite)
         d.flags |= render::DrawWire;
-    if (templated && !set.wireframe)
+    if ((templated || collisionWire) && !set.wireframe)
         d.flags |= render::DrawWireDepth;
     if (layer.color)
         d.wireColor = glm::vec4(viewportDisplay::layerTint(glm::vec3(*layer.color)), 1.0f);
     else if (templated)
         d.wireColor = kTemplateWireColor;
+    else if (collisionWire)
+        d.wireColor = set.collisionColor;
     if (hilite)
     {
         if (set.componentWire.a > 0.0f)
@@ -437,6 +444,8 @@ MeshSettings meshSettings(scene::Graph& g, const ViewportWidget::RenderView* rv,
     set.inherit = scene::inheritVisibility();
     set.maskShown = scene::selectionMask::shown(scene::selectionMask::Kind::Mesh);
     set.collisionShown = scene::selectionMask::shown(scene::selectionMask::Kind::Collision);
+    set.collisionWire = !rv && viewportDisplay::collisionWireframe();
+    set.collisionColor = glm::vec4(viewportDisplay::layerTint(glm::vec3(themeLinear("wireCollision", glm::vec4(1.0f, 0.262f, 0.010f, 1.0f)))), 1.0f);
     set.vertexColors = viewportDisplay::vertexColorMode();
     set.colorChannel = viewportDisplay::colorChannel();
     set.componentWire = componentPalette().wire;
@@ -666,9 +675,15 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
         auto [over, added] = cache.overridden.try_emplace(&n.type());
         if (added)
             over->second = overridden(n);
-        // Checked every frame as well as on rebuild: a rename does not rebuild the entry.
-        if (over->second || lodHidden.contains(id) || viewportHooks::hiddenInView(id) ||
-            (!set.collisionShown && scene::selectionMask::isCollisionName(n.name())))
+        if (over->second || lodHidden.contains(id) || viewportHooks::hiddenInView(id))
+            continue;
+        // A rename evaluates nothing, so one that makes or unmakes collision forces the rebuild here.
+        if (const bool collision = scene::selectionMask::isCollisionName(n.name()); collision != e.collision)
+        {
+            e.collision = collision;
+            e.pass = e.settings = 0;
+        }
+        if (e.collision && !set.collisionShown)
             continue;
         const bool hot = hilite.contains(id);
         // Live views read meshes still on disk in the background; captures and renders read them now.

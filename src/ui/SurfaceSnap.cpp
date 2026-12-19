@@ -12,6 +12,7 @@
 #include "scene/Transform.h"
 #include "ui/Actions.h"
 #include "ui/Isolate.h"
+#include "ui/ViewportDisplay.h"
 
 #include <algorithm>
 #include <map>
@@ -110,8 +111,9 @@ std::vector<Target> targets(const std::vector<NodeId>& exclude, bool designated 
     {
         if (contains(exclude, id) || (all && filtered(id)))
             continue;
-        // A template layer draws its meshes as wire, so they are no surface to land on or hide behind.
-        if (all && scene::displayLayers::display(g, id).type == scene::displayLayers::DisplayType::Template)
+        // Template layers and collision draw as wire, so they are no surface to land on or hide behind.
+        if (all && (scene::displayLayers::display(g, id).type == scene::displayLayers::DisplayType::Template ||
+                    viewportDisplay::isCollisionWire(*g.node(id))))
             continue;
         if (auto t = target(g, id))
         {

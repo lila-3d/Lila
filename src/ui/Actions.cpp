@@ -1143,6 +1143,8 @@ void registerBuiltins()
                "Smooth preview draws the edges of every subdivided face, not just the edges of the mesh.");
     togglePref("viewport.modifierEdges", "Show Modifier Edges", vd::kModifierEdges, false,
                "Editing components on a mesh with modifiers (bevel, subdivide) also draws the edges the modifiers add, faintly.");
+    togglePref("viewport.collisionWireframe", "Collision as Wireframe", vd::kCollisionWireframe, true,
+               "Collision meshes (UCX_, UBX_, USP_, UCP_) draw as orange wireframes. Click a wire to pick one, or click through it to the mesh inside.");
     togglePref("viewport.defaultMaterial", "Use Default Material", vd::kDefaultMaterial, false, "Shades every mesh with the plain default material.");
     togglePref("viewport.randomColors", "Random Colors", vd::kRandomColors, false,
                "Shades every mesh with the default material in a colour of its own, to tell objects apart.");

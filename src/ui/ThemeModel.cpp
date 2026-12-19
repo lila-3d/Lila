@@ -65,6 +65,7 @@ const std::vector<TokenInfo> kTokens = {
     {"wireSelectedOther", "Selected wireframe, secondary", "Viewport"},
     {"wirePreselect", "Preselected wireframe", "Viewport"},
     {"wireUnderSelected", "Child of selected", "Viewport"},
+    {"wireCollision", "Collision wireframe", "Viewport"},
     {"curve", "Curves", "Viewport"},
     {"componentWire", "Component mode wire", "Viewport"},
     {"componentPoint", "Vertices", "Viewport"},
@@ -127,6 +128,7 @@ const Pairs kMonotone = {
     {"grid", "#adadad"},          {"gridAxisX", "#000000"},     {"gridAxisZ", "#000000"},      {"wireframe", "#272727"},
     // The other selected objects sit midway in contrast between a lit default surface and the lead, so they read against both.
     {"wireSelected", "#f6f6f6"},  {"wireSelectedOther", "#cccccc"}, {"wirePreselect", "#e1e1e1"}, {"wireUnderSelected", "#c4c4c4"}, {"curve", "#a8a8a8"},
+    {"wireCollision", "#ff8c1a"},
     {"componentWire", "#73c7ff"}, {"componentPoint", "#f26bc7"}, {"componentSelected", "#fff226"}, {"componentHover", "#ff2e2e"},
     {"axisX", "#d96666"},         {"axisY", "#80cc6b"},         {"axisZ", "#6b8fe6"},          {"manipNeutral", "#b3b3b3"},
     {"manipActive", "#ffffff"},   {"hudText", "#ffffff"},       {"keyTick", "#db5c5c"},        {"nodeBody", "#3a3a3a"},

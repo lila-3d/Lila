@@ -1160,6 +1160,7 @@ std::optional<glm::dvec3> ViewportWidget::surfaceAt(QPointF px, double* radius)
         scene::Node* n = g.node(id);
         if (!n->type().isA("mesh") || overridden(*n) || !scene::effectivelyVisible(g, id, inherit) || !mIsolation.shows(id) ||
             !scene::selectionMask::shown(*n) || viewportHooks::hiddenInView(id) || lodHidden.contains(id) || n->type().isA("lattice") ||
+            viewportDisplay::isCollisionWire(*n) ||
             scene::displayLayers::display(g, id).type == scene::displayLayers::DisplayType::Template)
             continue;
         const int smooth = int(n->as<int64_t>(scene::MeshNode::kSmoothPreview));
