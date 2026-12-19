@@ -58,12 +58,12 @@ void addUnique(std::vector<NodeId>& out, NodeId id)
         out.push_back(id);
 }
 
-/** Top-level things worth exporting: transforms other than cameras. */
+/** Top-level things worth exporting: transforms other than cameras and weight proxies, which are only for painting. */
 std::vector<NodeId> exportableRoots(const Graph& g)
 {
     std::vector<NodeId> out;
     for (NodeId id : g.roots())
-        if (const Node* n = g.node(id); n && n->type().isA("transform") && !n->type().isA("camera"))
+        if (const Node* n = g.node(id); n && n->type().isA("transform") && !n->type().isA("camera") && n->type().attrIndex("weightProxyFor") < 0)
             out.push_back(id);
     return out;
 }
