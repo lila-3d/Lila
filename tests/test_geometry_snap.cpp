@@ -4,6 +4,7 @@
 
 #include "curve/CurveNodes.h"
 #include "ops/Command.h"
+#include "scene/ComponentPick.h"
 #include "scene/Graph.h"
 #include "ui/GeometrySnap.h"
 #include "ui/Tools.h"
@@ -140,8 +141,23 @@ TEST_CASE("V skips points hidden behind a mesh")
     CHECK_FALSE(at(back, true));
     checkHit(at(front, true), D3(5, 5, 50));
 
+    // Collision the Show filter hides covers nothing.
+    using scene::selectionMask::Kind;
+    run("rename", {{"args", {cube, "UBX_Cube"}}});
+    REQUIRE(g.find("UBX_Cube"));
+    CHECK_FALSE(at(back, true));
+    scene::selectionMask::setShown(Kind::Collision, false);
+    const std::optional<D3> past = at(back, true);
+    scene::selectionMask::setShown(Kind::Collision, true);
+    checkHit(past, D3(5, 5, -50));
+
+    scene::selectionMask::setShown(Kind::Locator, false);
+    const std::optional<D3> hidden = at(front, true);
+    scene::selectionMask::setShown(Kind::Locator, true);
+    CHECK_FALSE(hidden);
+
     // A templated mesh draws as wire, so it hides nothing.
-    run("createDisplayLayer", {{"name", "Wire"}, {"args", {cube}}});
+    run("createDisplayLayer", {{"name", "Wire"}, {"args", {"UBX_Cube"}}});
     run("displayLayer", {{"args", {"Wire"}}, {"displayType", "template"}});
     checkHit(at(back, true), D3(5, 5, -50));
 }
