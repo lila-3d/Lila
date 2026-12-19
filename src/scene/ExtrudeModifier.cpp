@@ -4,11 +4,13 @@
 #include "core/Profile.h"
 #include "geo/Mesh.h"
 #include "geo/Ops.h"
+#include "geo/Pieces.h"
 #include "geo/Symmetry.h"
 #include "scene/AttrBuilders.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
+#include "scene/Pieces.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -39,12 +41,7 @@ public:
         kLost,
     };
 
-    ExtrudeModifierNode()
-    {
-        inAttr = kInMesh;
-        enabledAttr = kEnabled;
-        outAttr = kOutMesh;
-    }
+    ExtrudeModifierNode();
 
     void compute(const EvalContext& ctx) override;
 };
@@ -152,6 +149,45 @@ extrudeModifier::Resolved extrudeModifier::resolveComponents(const geo::Mesh& m,
 
 namespace
 {
+/** The extrusion of in, as the modifier's settings ask; lost counts stored components no longer found. */
+static geo::Mesh extrudeRun(const geo::Mesh& in, const Node& n, int* lost)
+{
+    using A = ExtrudeModifierNode;
+    extrudeModifier::Resolved r = resolveOn(in, n);
+    if (lost)
+        *lost = r.lost;
+    if (r.ids.empty())
+        return in;
+    geo::Mesh m = in;
+    // On a cap the base is the piece's rim, which the cap joins back to: a face closing it would sit inside.
+    const int scope = n.type().attrIndex("pieceFaces");
+    const bool keepBack = n.as<bool>(A::kKeepBack) && !(scope >= 0 && n.as<int64_t>(scope) == 1);
+    if (r.kind == ComponentMode::Edge)
+        geo::extrudeEdges(m, r.ids, geo::EdgeExtrudeOptions{n.as<double>(A::kThickness), n.as<double>(A::kOffset), nullptr});
+    else if (const double inset = n.as<double>(A::kOffset); !keepBack && r.ids.size() == 1 && inset > 0.0)
+    {
+        // A single cap face: a true polygon inset, clean on bevelled corners, then a straight extrude.
+        if (const Index inner = geo::pieces::insetFace(m, r.ids[0], inset); inner != geo::kInvalid)
+            geo::extrudeFaces(m, std::vector<Index>{inner}, geo::ExtrudeOptions{n.as<double>(A::kThickness), false, nullptr, 0.0, false});
+    }
+    else
+    {
+        geo::extrudeFaces(m, r.ids, geo::ExtrudeOptions{n.as<double>(A::kThickness), n.as<bool>(A::kIndividual), nullptr, n.as<double>(A::kOffset), keepBack,
+                                                        glm::dmat3(n.as<glm::dmat4>(A::kMeshMatrix))});
+    }
+    m.compact();
+    return m;
+}
+
+ExtrudeModifierNode::ExtrudeModifierNode()
+{
+    inAttr = kInMesh;
+    enabledAttr = kEnabled;
+    outAttr = kOutMesh;
+    // Exports re-run it from here; the viewport's compute does the same and also reports lost components.
+    apply = [](const geo::Mesh& in, const Node& n) { return extrudeRun(in, n, nullptr); };
+}
+
 void ExtrudeModifierNode::compute(const EvalContext&)
 {
     LILA_ZONE();
@@ -164,17 +200,9 @@ void ExtrudeModifierNode::compute(const EvalContext&)
         return;
     try
     {
-        extrudeModifier::Resolved r = resolveOn(*in, *this);
-        setOutput(kLost, int64_t(r.lost));
-        if (r.ids.empty())
-            return;
-        geo::Mesh m = *in;
-        if (r.kind == ComponentMode::Edge)
-            geo::extrudeEdges(m, r.ids, geo::EdgeExtrudeOptions{as<double>(kThickness), as<double>(kOffset), nullptr});
-        else
-            geo::extrudeFaces(m, r.ids, geo::ExtrudeOptions{as<double>(kThickness), as<bool>(kIndividual), nullptr, as<double>(kOffset), as<bool>(kKeepBack),
-                                                          glm::dmat3(as<glm::dmat4>(kMeshMatrix))});
-        m.compact();
+        int lost = 0;
+        geo::Mesh m = pieces::scoped(*in, *this, [&](const geo::Mesh& part) { return extrudeRun(part, *this, &lost); });
+        setOutput(kLost, int64_t(lost));
         setOutput(kOutMesh, MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
     }
     catch (const std::exception& e)
@@ -362,6 +390,8 @@ void registerTypes()
         {.name = "lostComponents", .type = PlugType::Int, .defaultValue = int64_t(0), .flags = AttrOutput,
          .doc = "Faces or edges no longer found on the input mesh."},
     };
+    for (AttrDef& a : pieces::scopeAttrs())
+        t.ownAttrs.push_back(std::move(a));
     t.create = [] { return std::make_unique<ExtrudeModifierNode>(); };
     types::registerType(std::move(t));
     modifiers::setCreateHook("extrudeModifier", takeSelection);

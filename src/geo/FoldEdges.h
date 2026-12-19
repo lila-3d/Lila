@@ -4,6 +4,7 @@
 
 #include "geo/Mesh.h"
 
+#include <span>
 #include <vector>
 
 /**
@@ -33,6 +34,8 @@ struct FoldEdgeOptions
     double minLength = 0.0;
     /** Where folds meet at an angle, follow quad loops from the corner until they reach another fold, and add them. */
     bool completeCorners = true;
+    /** Edges (per edge) that are never picked and don't make a corner, such as the rim of a cap. */
+    std::span<const bool> skip = {};
 };
 
 /** Angle between the normals of the edge's two faces, degrees; negative unless the edge has exactly two faces. */

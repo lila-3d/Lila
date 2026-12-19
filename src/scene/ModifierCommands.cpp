@@ -262,7 +262,7 @@ bool keepsExport(const ModifierNode& mod)
 {
     static const std::unordered_set<std::string> kinds = {"mirrorModifier",      "subdivisionModifier",     "bevelModifier",    "arrayModifier",
                                                          "triangulateModifier", "weightedNormalsModifier", "solidifyModifier", "decimateModifier",
-                                                         "autoBevelModifier"};
+                                                         "autoBevelModifier", "piecesModifier", "extrudeModifier"};
     return mod.apply && kinds.contains(mod.type().name);
 }
 } // namespace
@@ -280,11 +280,18 @@ MeshPtr exportMesh(Graph& g, NodeId mesh)
     std::vector<NodeId> mods = stack(g, mesh);
     auto ranInViewport = [](const ModifierNode& mod) { return mod.as<bool>(mod.enabledAttr) && !bypassed(mod.as<MeshPtr>(mod.inAttr)); };
     auto ranOnGpu = [](const ModifierNode& mod) { return (mod.traits() & Node::kDeformer) && static_cast<const DeformerNode&>(mod).ranOnGpu(); };
+    // Pieces exports split when modifiers above it work on its pieces or it caps one; otherwise exporters split it themselves.
+    auto exported = [&](const ModifierNode& mod) {
+        // Caps made on the base run through the stack under Pieces, which only Pieces can do: exports take its result then.
+        if (pieces::isPieces(mod))
+            return mod.as<bool>(mod.enabledAttr) && (mod.id() != mods.back() || pieces::capsAny(mod));
+        return exportEnabled(mod);
+    };
     // Evaluated results stay valid up to the first modifier whose export state differs from what the viewport ran, or
-    // that ran on the GPU in float: exports get the CPU reference.
+    // that ran on the GPU in float, or (Pieces) left hidden pieces out: exports get the CPU reference with every piece.
     auto split = std::find_if(mods.begin(), mods.end(), [&](NodeId id) {
         auto* mod = static_cast<ModifierNode*>(g.node(id));
-        return ranInViewport(*mod) != exportEnabled(*mod) || ranOnGpu(*mod);
+        return ranInViewport(*mod) != exported(*mod) || ranOnGpu(*mod) || (pieces::isPieces(*mod) && exported(*mod) && pieces::hidesAny(*mod));
     });
     if (split == mods.end())
         return m->as<MeshPtr>(MeshNode::kOutMesh);
@@ -295,7 +302,7 @@ MeshPtr exportMesh(Graph& g, NodeId mesh)
     const std::vector<NodeId> rerun(split, mods.end());
     bool keep = true;
     for (NodeId id : rerun)
-        if (const auto* mod = static_cast<const ModifierNode*>(g.node(id)); exportEnabled(*mod) && !keepsExport(*mod))
+        if (const auto* mod = static_cast<const ModifierNode*>(g.node(id)); exported(*mod) && !keepsExport(*mod))
             keep = false;
     ExportCache& cache = exportCache(g);
     if (keep)
@@ -305,8 +312,7 @@ MeshPtr exportMesh(Graph& g, NodeId mesh)
     for (auto it = split; it != mods.end(); ++it)
     {
         auto* mod = static_cast<ModifierNode*>(g.node(*it));
-        bool exported = exportEnabled(*mod);
-        if (!exported || !cur)
+        if (!exported(*mod) || !cur)
             continue;
         if (!mod->apply)
         {
@@ -315,7 +321,7 @@ MeshPtr exportMesh(Graph& g, NodeId mesh)
         }
         try
         {
-            cur = std::make_shared<geo::Mesh>(mod->apply(*stackInput(*mod, cur), *mod));
+            cur = std::make_shared<geo::Mesh>(pieces::scoped(*stackInput(*mod, cur), *mod, [&](const geo::Mesh& m) { return mod->apply(m, *mod); }));
         }
         catch (const std::exception& e)
         {

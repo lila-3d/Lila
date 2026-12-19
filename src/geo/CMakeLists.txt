@@ -29,6 +29,8 @@ lila_module(lila_geo Scene
     OpsGridFill.cpp
     OpsKnife.cpp
     OpsLoop.cpp
+    CapJoint.cpp
+    CapUvs.cpp
     Pieces.cpp
     PlyIO.cpp
     PointWeld.cpp

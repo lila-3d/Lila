@@ -5,6 +5,7 @@
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "geo/Mesh.h"
+#include "geo/Pieces.h"
 #include "geo/Ops.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
@@ -121,7 +122,12 @@ std::vector<Index> ruleEdges(const geo::Mesh& m, const Node& n)
     switch (n.as<int64_t>(kMode))
     {
     case kAuto:
-    case kAutoOverrides: return geo::foldEdges(m, foldOptions(n));
+    case kAutoOverrides:
+    {
+        geo::FoldEdgeOptions o = foldOptions(n);
+        o.skip = m.edgeAttrs().get<bool>(geo::pieces::kKeepSharpLayer);
+        return geo::foldEdges(m, o);
+    }
     case kAngle: return geo::angleEdges(m, n.as<double>(kMinAngle));
     case kWeight: return geo::weightedEdges(m, n.as<double>(kWeightThreshold));
     default: return {};
@@ -133,12 +139,14 @@ bool sameTopology(const geo::Mesh& m, const BevelOverrides& o)
     return m.pointCapacity() == o.points && m.edgeCapacity() == o.edges && m.faceCapacity() == o.faces;
 }
 
-/** Rule plus overrides; plain auto ignores the overrides. */
+/** Rule plus overrides; plain auto ignores the overrides. Edges a cap's rim keeps sharp are never chosen. */
 std::vector<Index> chooseEdges(const geo::Mesh& m, const Node& n, int* lost)
 {
     LILA_ZONE();
 
     std::vector<Index> rule = ruleEdges(m, n);
+    if (std::span<const bool> keep = m.edgeAttrs().get<bool>(geo::pieces::kKeepSharpLayer); !keep.empty())
+        std::erase_if(rule, [&](Index e) { return e < keep.size() && keep[e]; });
     auto* o = dynamic_cast<const BevelOverrides*>(n.as<DataPtr>(kOverrides).get());
     if (lost)
         *lost = 0;

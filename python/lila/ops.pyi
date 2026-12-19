@@ -3205,7 +3205,7 @@ def editPicker(*objects: Any, page: str | None = None, rename: str | None = None
         snapGrid: Snap the items' positions and sizes to this grid. Short form sg.
     """
 
-def editPiece(*objects: Any, piece: Any | None = None, name: str | None = None, cap: bool | None = None, capInset: float | None = None, capHeight: float | None = None, collision: bool | None = None, hidden: bool | None = None, p: Any | None = None, n: str | None = None) -> Any:
+def editPiece(*objects: Any, piece: Any | None = None, name: str | None = None, cap: bool | None = None, capInset: float | None = None, capHeight: float | None = None, capSides: str | None = None, collision: bool | None = None, hidden: bool | None = None, p: Any | None = None, n: str | None = None) -> Any:
     """Change one piece of a mesh: its name, whether its seam border is capped, whether it takes the mesh's collision, and whether the viewport hides it to preview the game hiding it.
 
     Args:
@@ -3215,6 +3215,7 @@ def editPiece(*objects: Any, piece: Any | None = None, name: str | None = None, 
         cap: Close its border along seams with a face.
         capInset: Inset the cap from its border, cm. With capHeight it makes a raised or sunk panel.
         capHeight: Raise the cap along its normal, cm. Negative sinks it.
+        capSides: Where the inset applies. long: only along the two long sides of a wall, so the raised panel runs out flush through both ends and the piece across the seam is notched to fit over it. One of 'all', 'long'.
         collision: Give it the mesh's simple collision on export.
         hidden: Hide it in the viewport. Exports keep it.
     """
@@ -7443,7 +7444,7 @@ def pickerSelect(*objects: Any, items: Sequence[Any] | None = None, page: str | 
     """
 
 def pieces(*objects: Any) -> Any:
-    """A mesh's pieces: {mesh, modifier, layout, plane, pieces: [{id, name, faces, cap, capInset, capHeight, collision, hidden}], seamEdges}.
+    """A mesh's pieces: {mesh, modifier, layout, plane, pieces: [{id, name, faces, cap, capInset, capHeight, capSides, capSidesFailed, collision, hidden}], seamEdges}.
 
     Args:
         objects: mesh or piecesModifier.

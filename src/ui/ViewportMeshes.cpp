@@ -5,6 +5,7 @@
 #include "scene/MeshPaging.h"
 #include "scene/NodeBounds.h"
 #include "scene/ObjectDisplay.h"
+#include "scene/Pieces.h"
 #include "scene/SceneIndex.h"
 #include "ui/HeightfieldDisplay.h"
 #include "ui/VolumeDisplay.h"
@@ -304,7 +305,7 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
         instanced = gn::instanceViewFor(g, id);
     // The flattened output of an instanced result holds only the geometry beside its instances, so its instances
     // draw even where its modifiers added edges (a generator on an empty mesh always does).
-    const scene::MeshPtr cage = instanced || proxy || set.render || n.type().isA("lattice") ? nullptr : scene::modifiers::cage(g, id);
+    const scene::MeshPtr cage = instanced || proxy || set.render || n.type().isA("lattice") ? nullptr : scene::pieces::wireCage(g, id);
     const bool modified = modifiersAddEdges(cage, outMesh);
     auto rm = instanced ? nullptr : renderMeshFor(shown, tangents, proxy ? scene::kNoNode : id);
     if (!rm && !instanced)
@@ -541,7 +542,7 @@ void prewarmRebuilds(scene::Graph& g, Cache& cache, const std::vector<scene::Nod
                 want(p.mesh);
             continue;
         }
-        const scene::MeshPtr cage = set.render || n.type().isA("lattice") ? nullptr : scene::modifiers::cage(g, id);
+        const scene::MeshPtr cage = set.render || n.type().isA("lattice") ? nullptr : scene::pieces::wireCage(g, id);
         if (modifiersAddEdges(cage, outMesh))
         {
             // Drawn whole, its surface without the modifier's wire.

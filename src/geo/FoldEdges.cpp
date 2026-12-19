@@ -220,7 +220,7 @@ std::vector<Index> foldEdges(const Mesh& m, const FoldEdgeOptions& o)
     std::vector<uint8_t> state(ne, 0);
     tbb::parallel_for(Index(0), ne, [&](Index e) {
         Index f0, f1;
-        if (!twoFaces(m, e, f0, f1))
+        if (!twoFaces(m, e, f0, f1) || (e < o.skip.size() && o.skip[e]))
             return;
         const glm::dvec3 a = m.position(m.edgePoint(e, 0)), b = m.position(m.edgePoint(e, 1));
         const double len = glm::length(b - a);

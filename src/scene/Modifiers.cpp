@@ -8,6 +8,7 @@
 #include "geo/Mesh.h"
 #include "geo/Normals.h"
 #include "geo/Ops.h"
+#include "geo/Pieces.h"
 #include "geo/Reduce.h"
 #include "geo/Topology.h"
 #include "scene/AttrBuilders.h"
@@ -104,10 +105,12 @@ std::vector<geo::Index> sharpEdges(const geo::Mesh& m, double degrees)
 {
     std::vector<geo::Index> out;
     auto hard = m.edgeAttrs().get<bool>(geo::attr::kHard);
+    // A cap's rim stays sharp so it meets the piece beside it unchanged.
+    std::span<const bool> keep = m.edgeAttrs().get<bool>(geo::pieces::kKeepSharpLayer);
     double cosLimit = std::cos(glm::radians(degrees));
     for (geo::Index e = 0; e < m.edgeCapacity(); ++e)
     {
-        if (!m.edgeValid(e) || m.edgeFaceCount(e) != 2)
+        if (!m.edgeValid(e) || m.edgeFaceCount(e) != 2 || (e < keep.size() && keep[e]))
             continue;
         if (degrees < 0.0)
         {
@@ -329,7 +332,8 @@ void ModifierNode::compute(const EvalContext&)
     }
     try
     {
-        setOutput(outAttr, MeshPtr(std::make_shared<geo::Mesh>(apply(*modifiers::stackInput(*this, in), *this))));
+        setOutput(outAttr, MeshPtr(std::make_shared<geo::Mesh>(
+                               pieces::scoped(*modifiers::stackInput(*this, in), *this, [&](const geo::Mesh& m) { return apply(m, *this); }))));
     }
     catch (const std::exception& e)
     {
@@ -621,6 +625,8 @@ void registerTypes()
                     p.childNames[k] = p.name + char('X' + k);
             t.ownAttrs.push_back(p);
         }
+        for (AttrDef& a : pieces::scopeAttrs())
+            t.ownAttrs.push_back(std::move(a));
         t.ownAttrs.push_back({.name = "outMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden});
         int out = int(t.ownAttrs.size()) - 1;
         ModifierNode::Apply apply = m.apply;
@@ -827,9 +833,14 @@ void registerCommands()
                     pieces::commit(g, n->id());
                     continue;
                 }
+                const NodeId onMesh = meshOf(g, n->id());
+                const NodeId above = onMesh != kNoNode ? pieces::find(g, onMesh) : kNoNode;
+                const MeshPtr caps = above != kNoNode ? pieces::capsThrough(g, above, n->id()) : nullptr;
                 auto* mn = static_cast<ModifierNode*>(n);
                 g.evaluate();
                 MeshPtr baked = n->as<MeshPtr>(mn->outAttr);
+                if (const MeshPtr jointed = above != kNoNode ? pieces::jointedThrough(g, above, n->id()) : nullptr)
+                    baked = jointed;
                 // Walk down to the source and drop every modifier below this one along the way.
                 PlugRef plug{n->id(), mn->inAttr, -1};
                 std::vector<NodeId> below;
@@ -858,6 +869,8 @@ void registerCommands()
                 g.deleteNode(n->id());
                 for (NodeId id : below)
                     g.deleteNode(id);
+                if (caps)
+                    pieces::storeCaps(g, above, caps);
             }
             return nullptr;
         },
@@ -895,10 +908,7 @@ void registerCommands()
             std::vector<NodeId> order = stack(g, top.node);
             auto it = std::find(order.begin(), order.end(), n->id());
             int from = int(it - order.begin());
-            if (pieces::isPieces(*n))
-                throw CommandError("moveModifier: Pieces stays last in the stack");
-            const bool piecesLast = pieces::isPieces(*g.node(order.back()));
-            int to = std::clamp(from + a.get<int>("by"), 0, int(order.size()) - (piecesLast ? 2 : 1));
+            int to = std::clamp(from + a.get<int>("by"), 0, int(order.size()) - 1);
             if (from == to)
                 return nullptr;
             order.erase(order.begin() + from);

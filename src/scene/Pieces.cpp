@@ -4,6 +4,7 @@
 #include "core/MainQueue.h"
 #include "core/Profile.h"
 #include "geo/Mesh.h"
+#include "geo/Normals.h"
 #include "geo/Ops.h"
 #include "geo/Pieces.h"
 #include "geo/Topology.h"
@@ -54,6 +55,8 @@ enum Attr
     kPlaneWidth,
     kPlaneLength,
     kPlaneUnbound,
+    kCapSource,
+    kCapKey,
 };
 
 /** splitPlane's own attrs, after the locator's. */
@@ -92,21 +95,193 @@ std::optional<pieces::PlaneSplit> planeOf(const Node& n)
     return out;
 }
 
+/** The modifiers under a Pieces modifier, first applied first, and the base mesh they start from. */
+struct StackBelow
+{
+    std::vector<const ModifierNode*> mods;
+    MeshPtr base;
+};
+
+/** Null when the stack can't be run again from here: a modifier without an apply, or no base. */
+std::optional<StackBelow> stackBelow(const Node& n)
+{
+    const Graph* g = n.graph();
+    if (!g)
+        return std::nullopt;
+    StackBelow out;
+    PlugRef plug{n.id(), kInMesh, -1};
+    while (const auto src = g->source(plug))
+    {
+        const Node* s = g->node(src->node);
+        if (!s)
+            return std::nullopt;
+        if (const ModifierNode* m = modifiers::asModifier(s))
+        {
+            if (!m->apply)
+                return std::nullopt;
+            out.mods.push_back(m);
+            plug = {m->id(), m->inAttr, -1};
+            continue;
+        }
+        out.base = s->as<MeshPtr>(src->attr);
+        break;
+    }
+    if (!out.base)
+        return std::nullopt;
+    std::reverse(out.mods.begin(), out.mods.end());
+    return out;
+}
+
+/** What caps are made from, the split plane aside: the base's shape, and which pieces are capped and how. */
+std::string capKeyOf(const Node& n, const geo::Mesh& base)
+{
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&h](const void* data, size_t bytes) {
+        for (size_t i = 0; i < bytes; ++i)
+            h = (h ^ static_cast<const unsigned char*>(data)[i]) * 1099511628211ull;
+    };
+    mix(base.positions().data(), base.positions().size_bytes());
+    if (std::span<const int32_t> ids = base.faceAttrs().get<int32_t>(geo::pieces::kLayer); !ids.empty())
+        mix(ids.data(), ids.size_bytes());
+    if (const std::shared_ptr<const PieceTable> t = tableOf(n))
+        for (const PieceInfo& p : t->pieces)
+        {
+            const double v[4] = {p.cap ? 1.0 : 0.0, p.capInset, p.capHeight, p.capLongSides ? 1.0 : 0.0};
+            mix(v, sizeof(v));
+        }
+    return std::format("{}:{}:{:016x}", base.numPoints(), base.numFaces(), h);
+}
+
+/** Where the split plane cuts, in mesh space: its side and offset, and its rectangle's frame when it is bounded. */
+std::vector<double> capPlaneOf(const Node& n)
+{
+    const auto pl = planeOf(n);
+    if (!pl)
+        return {};
+    std::vector<double> v{double(pl->above), pl->normal.x, pl->normal.y, pl->normal.z, glm::dot(pl->origin, pl->normal)};
+    if (!pl->unbound)
+    {
+        v.insert(v.end(), {pl->width, pl->length});
+        for (int c = 0; c < 4; ++c)
+            v.insert(v.end(), {pl->toPlane[c].x, pl->toPlane[c].z});
+    }
+    return v;
+}
+
+/** The stored capped pieces while they still belong to this base, these settings and this cut, else null. */
+MeshPtr storedCaps(const Node& n, const geo::Mesh& base)
+{
+    const MeshPtr m = n.as<MeshPtr>(kCapSource);
+    const json key = m ? json::parse(n.as<std::string>(kCapKey), nullptr, false) : json();
+    if (!key.is_object() || key.value("base", "") != capKeyOf(n, base))
+        return nullptr;
+    // Within rounding: a mesh moved along with its plane is still cut in the same place.
+    const std::vector<double> was = key.value("plane", std::vector<double>{}), now = capPlaneOf(n);
+    const bool same = std::ranges::equal(was, now, [](double a, double b) { return std::abs(a - b) <= 1e-5 * std::max(1.0, std::abs(a)); });
+    return same ? m : nullptr;
+}
+
+/** A mesh with its pieces marked: cut by the split plane, and its seams stepped where a cap asks for it. */
+struct Parted
+{
+    geo::Mesh mesh;
+    geo::pieces::JointCuts joints;
+};
+
+Parted parted(const Node& n, const geo::Mesh& base)
+{
+    Parted out{base, {}};
+    const auto pl = planeOf(n);
+    std::vector<geo::pieces::JointWish> wishes;
+    if (const std::shared_ptr<const PieceTable> t = tableOf(n))
+        for (size_t i = 0; i < t->pieces.size(); ++i)
+            if (const PieceInfo& p = t->pieces[i]; p.cap && p.capLongSides && p.capInset > 0.0 && p.capHeight != 0.0)
+                wishes.push_back({int(i), p.capInset, p.capHeight});
+    // A modifier applied under a joint baked its lines in, where the modifiers after it may have moved them: cutting them
+    // again would lay a second set beside them.
+    if (!wishes.empty() && base.faceAttrs().has(geo::pieces::kLayer))
+        if (std::vector<geo::pieces::CapJoint> js = geo::pieces::steppedJoints(base, wishes);
+            !js.empty() && (!pl || std::ranges::all_of(js, [&](const geo::pieces::CapJoint& j) {
+                return std::abs(glm::dot(j.origin - pl->origin, pl->normal)) < 2e-3 && std::abs(glm::dot(j.normal, pl->normal)) > 1.0 - 1e-6;
+            })))
+        {
+            out.joints.joints = std::move(js);
+            return out;
+        }
+    if (pl)
+        geo::pieces::assignByPlane(out.mesh, pl->origin, pl->normal, pl->above, 0, true, 1e-3,
+                                   pl->unbound ? std::function<bool(const glm::dvec3&)>{} : [&](const glm::dvec3& p) { return pl->contains(p); });
+    if (out.mesh.faceAttrs().has(geo::pieces::kLayer))
+        out.joints = geo::pieces::cutJoints(out.mesh, wishes);
+    return out;
+}
+
+/** Every capped piece with its cap on, joined as one mesh of separate parts, before the modifiers under Pieces run. */
+geo::Mesh cappedPieces(const Node& n, const geo::Mesh& base)
+{
+    if (const MeshPtr stored = storedCaps(n, base))
+        return *stored;
+    const std::shared_ptr<const PieceTable> t = tableOf(n);
+    auto info = [&](int id) -> const PieceInfo* { return t && id >= 0 && size_t(id) < t->pieces.size() ? &t->pieces[size_t(id)] : nullptr; };
+    Parted p0 = parted(n, base);
+    const geo::Mesh& cut = p0.mesh;
+    geo::Mesh out;
+    if (!cut.faceAttrs().has(geo::pieces::kLayer))
+        return out;
+    geo::pieces::SplitOptions o;
+    o.capped = [&](int id) { const PieceInfo* p = info(id); return p && p->cap; };
+    o.profile = [&](int id) {
+        const PieceInfo* p = info(id);
+        return p ? geo::pieces::CapProfile{p->capInset, p->capHeight} : geo::pieces::CapProfile{};
+    };
+    o.bakeNormals = false;
+    o.joints = std::move(p0.joints.joints);
+    for (geo::pieces::Piece& p : geo::pieces::split(cut, o))
+        if (p.capFaces > 0)
+        {
+            if (out.empty())
+                out = std::move(p.mesh);
+            else
+                out.append(p.mesh);
+        }
+    return out;
+}
+
+/**
+ * Capped pieces, or a whole mesh with its joints cut in, through the modifiers as the viewport runs them, their rims and
+ * joint lines held in place throughout.
+ */
+geo::Mesh runStack(geo::Mesh m, std::span<const ModifierNode* const> mods, std::span<const geo::pieces::CapJoint> joints = {})
+{
+    geo::pieces::holdJoints(m, joints, true);
+    for (const ModifierNode* mod : mods)
+        if (mod->as<bool>(mod->enabledAttr))
+        {
+            m = pieces::scoped(m, *mod, [&](const geo::Mesh& part) { return mod->apply(part, *mod); });
+            geo::pieces::keepRimsSharp(m);
+            geo::pieces::holdJoints(m, joints, true);
+        }
+    geo::pieces::holdJoints(m, joints, false);
+    return m;
+}
+
+/** Only the faces of m that keep accepts. */
+geo::Mesh onlyFaces(const geo::Mesh& m, const std::function<bool(Index)>& keep)
+{
+    geo::Mesh out = m;
+    for (Index f = 0; f < out.faceCapacity(); ++f)
+        if (out.faceValid(f) && !keep(f))
+            out.removeFace(f);
+    out.removeAllLoose();
+    out.compact();
+    return out;
+}
+
 /** The modifier's result; with withHidden the pieces hidden for the viewport stay in, as a commit keeps them. */
 geo::Mesh piecesResult(const geo::Mesh& input, const Node& n, bool withHidden)
 {
     LILA_ZONE();
 
-    geo::Mesh planed;
-    const geo::Mesh* inp = &input;
-    if (auto pl = planeOf(n))
-    {
-        planed = input;
-        geo::pieces::assignByPlane(planed, pl->origin, pl->normal, pl->above, 0, true, 1e-3,
-                                   pl->unbound ? std::function<bool(const glm::dvec3&)>{} : [&](const glm::dvec3& p) { return pl->contains(p); });
-        inp = &planed;
-    }
-    const geo::Mesh& in = *inp;
     std::shared_ptr<const PieceTable> t = tableOf(n);
     auto info = [&](int id) -> const PieceInfo* { return t && id >= 0 && size_t(id) < t->pieces.size() ? &t->pieces[size_t(id)] : nullptr; };
     bool anyCap = false, anyHidden = false;
@@ -116,15 +291,50 @@ geo::Mesh piecesResult(const geo::Mesh& input, const Node& n, bool withHidden)
             anyCap = anyCap || p.cap;
             anyHidden = anyHidden || (p.hidden && !withHidden);
         }
+    // With modifiers under Pieces, caps are made on the base and run through them, so they bevel and subdivide like
+    // the rest of the mesh; the pieces' own surfaces still come from the whole mesh.
+    const std::optional<StackBelow> below = anyCap ? stackBelow(n) : std::nullopt;
+    const bool throughStack = below && (!below->mods.empty() || storedCaps(n, *below->base));
+    // A stepped seam is cut into the base, so the whole mesh goes through the modifiers with it: only then do both sides
+    // of it, and the caps, come out with the same points along it.
+    Parted made = throughStack ? parted(n, *below->base) : Parted{};
+    if (!made.joints.joints.empty())
+        made.mesh = runStack(std::move(made.mesh), below->mods, made.joints.joints);
+    else
+        made = parted(n, input);
+    const geo::Mesh& in = made.mesh;
     if (!in.faceAttrs().has(geo::pieces::kLayer) || (geo::pieces::used(in).size() < 2 && !anyCap && !anyHidden))
         return in;
     geo::pieces::SplitOptions o;
     o.capped = [&](int id) { const PieceInfo* p = info(id); return p && p->cap; };
-    return geo::pieces::splitJoined(in, o, [&](int id) { const PieceInfo* p = info(id); return !withHidden && p && p->hidden; });
+    o.profile = [&](int id) {
+        const PieceInfo* p = info(id);
+        return p ? geo::pieces::CapProfile{p->capInset, p->capHeight} : geo::pieces::CapProfile{};
+    };
+    auto hidden = [&](int id) { const PieceInfo* p = info(id); return !withHidden && p && p->hidden; };
+    o.joints = made.joints.joints;
+    if (!throughStack)
+        return geo::pieces::splitJoined(in, o, hidden);
+    auto capped = o.capped;
+    o.capped = {};
+    geo::Mesh out = geo::pieces::splitJoined(in, o, hidden);
+    const geo::Mesh start = cappedPieces(n, *below->base);
+    for (int id : geo::pieces::used(start))
+    {
+        if (!capped(id) || hidden(id))
+            continue;
+        const geo::Mesh m = runStack(onlyFaces(start, [&](Index f) { return geo::pieces::pieceOf(start, f) == id; }), below->mods);
+        std::span<const bool> cap = m.faceAttrs().get<bool>(geo::pieces::kCapLayer);
+        geo::Mesh part = onlyFaces(m, [&](Index f) { return f < cap.size() && cap[f]; });
+        if (part.numFaces() == 0)
+            continue;
+        geo::pieces::attach(out, part, id);
+    }
+    return out;
 }
 
-geo::Mesh applyPieces(const geo::Mesh& input, const Node& n) { return piecesResult(input, n, false); }
 
+/** The viewport hides the pieces marked hidden; apply, which exports and commits run, keeps every piece. */
 class PiecesModifierNode final : public ModifierNode
 {
 public:
@@ -133,7 +343,30 @@ public:
         inAttr = kInMesh;
         enabledAttr = kEnabled;
         outAttr = kOutMesh;
-        apply = applyPieces;
+        apply = [](const geo::Mesh& in, const Node& n) { return piecesResult(in, n, true); };
+    }
+
+    void compute(const EvalContext&) override
+    {
+        LILA_ZONE();
+
+        mError.clear();
+        const MeshPtr& in = as<MeshPtr>(kInMesh);
+        if (!in || !as<bool>(kEnabled) || modifiers::bypassed(in))
+        {
+            setOutput(kOutMesh, in);
+            return;
+        }
+        try
+        {
+            setOutput(kOutMesh, MeshPtr(std::make_shared<geo::Mesh>(piecesResult(*in, *this, false))));
+        }
+        catch (const std::exception& e)
+        {
+            log::warn("{}: {}", name(), e.what());
+            mError = e.what();
+            setOutput(kOutMesh, in);
+        }
     }
 };
 
@@ -289,19 +522,23 @@ json describe(Graph& g, NodeId mesh)
     MeshPtr cage = modifiers::cage(g, mesh);
     const std::vector<size_t> counts = cage ? geo::pieces::faceCounts(*cage) : std::vector<size_t>{};
     const std::vector<PieceInfo> t = mod != kNoNode ? pieces::table(g, mod, counts.size()) : std::vector<PieceInfo>{};
+    const std::vector<int> failed = mod != kNoNode ? pieces::jointsFailed(g, mod) : std::vector<int>{};
     json list = json::array();
     for (size_t i = 0; i < std::max(t.size(), counts.size()); ++i)
     {
         const size_t faces = i < counts.size() ? counts[i] : 0;
         const PieceInfo info = i < t.size() ? t[i] : PieceInfo{pieces::pieceName(t, int(i))};
-        list.push_back({{"id", i}, {"name", info.name}, {"faces", faces}, {"cap", info.cap}, {"collision", info.collision}, {"hidden", info.hidden}});
+        list.push_back({{"id", i}, {"name", info.name}, {"faces", faces}, {"cap", info.cap}, {"capInset", info.capInset}, {"capHeight", info.capHeight},
+                        {"capSides", info.capLongSides ? "long" : "all"}, {"capSidesFailed", std::ranges::find(failed, int(i)) != failed.end()},
+                        {"collision", info.collision}, {"hidden", info.hidden}});
     }
     return {{"mesh", g.node(mesh)->path()},
             {"modifier", mod != kNoNode ? json(g.node(mod)->path()) : json()},
             {"layout", mod != kNoNode ? kLayoutNames[size_t(pieces::layout(g, mod))] : "separateMeshes"},
             {"pieces", list},
             {"plane", planeName(g, mod)},
-            {"seamEdges", cage ? geo::pieces::seamEdges(*cage).size() : 0}};
+            {"seamEdges", cage ? geo::pieces::seamEdges(*cage).size() : 0},
+            {"capUvsOutside", mod != kNoNode && pieces::capUvsOutside(g, mod)}};
 }
 
 /** The pieces a morph target's stored offsets move, sorted. */
@@ -1070,7 +1307,8 @@ json PieceTable::toJson() const
 {
     json list = json::array();
     for (const PieceInfo& p : pieces)
-        list.push_back({{"name", p.name}, {"cap", p.cap}, {"collision", p.collision}, {"hidden", p.hidden}});
+        list.push_back({{"name", p.name}, {"cap", p.cap}, {"capInset", p.capInset}, {"capHeight", p.capHeight},
+                        {"capSides", p.capLongSides ? "long" : "all"}, {"collision", p.collision}, {"hidden", p.hidden}});
     return {{"kind", kind()}, {"pieces", list}};
 }
 
@@ -1078,20 +1316,209 @@ DataPtr PieceTable::fromJson(const json& j)
 {
     auto t = std::make_shared<PieceTable>();
     for (const json& p : j.value("pieces", json::array()))
-        t->pieces.push_back({p.value("name", ""), p.value("cap", false), p.value("collision", true), p.value("hidden", false)});
+        t->pieces.push_back({.name = p.value("name", ""), .cap = p.value("cap", false), .capInset = p.value("capInset", 0.0),
+                             .capHeight = p.value("capHeight", 0.0), .capLongSides = p.value("capSides", "all") == "long",
+                             .collision = p.value("collision", true), .hidden = p.value("hidden", false)});
     return t;
 }
 
 bool isPieces(const Node& n) { return dynamic_cast<const PiecesModifierNode*>(&n) != nullptr; }
+
+std::vector<int> jointsFailed(Graph& g, NodeId modifier)
+{
+    const Node* n = g.node(modifier);
+    const std::vector<PieceInfo> t = n && isPieces(*n) ? table(g, modifier) : std::vector<PieceInfo>{};
+    if (std::ranges::none_of(t, [](const PieceInfo& p) { return p.cap && p.capLongSides; }))
+        return {};
+    g.evaluate();
+    const std::optional<StackBelow> below = stackBelow(*n);
+    const MeshPtr base = below ? below->base : n->as<MeshPtr>(kInMesh);
+    return base ? parted(*n, *base).joints.failed : std::vector<int>{};
+}
+
+MeshPtr jointedThrough(Graph& g, NodeId modifier, NodeId applied)
+{
+    g.evaluate();
+    const Node* n = g.node(modifier);
+    const std::optional<StackBelow> below = n && isPieces(*n) && capsAny(*n) ? stackBelow(*n) : std::nullopt;
+    if (!below)
+        return nullptr;
+    const auto last = std::ranges::find(below->mods, applied, [](const ModifierNode* m) { return m->id(); });
+    if (last == below->mods.end())
+        return nullptr;
+    Parted p = parted(*n, *below->base);
+    if (p.joints.joints.empty())
+        return nullptr;
+    return std::make_shared<geo::Mesh>(runStack(std::move(p.mesh), std::span(below->mods.data(), size_t(last - below->mods.begin()) + 1), p.joints.joints));
+}
+
+bool capUvsOutside(Graph& g, NodeId modifier)
+{
+    g.evaluate();
+    const Node* n = g.node(modifier);
+    const MeshPtr out = n && capsAny(*n) ? n->as<MeshPtr>(kOutMesh) : nullptr;
+    return out && geo::pieces::capUvsOutside(*out);
+}
+
+MeshPtr wireCage(Graph& g, NodeId mesh)
+{
+    const MeshPtr cage = modifiers::cage(g, mesh);
+    const NodeId mod = find(g, mesh);
+    if (mod == kNoNode || !cage)
+        return cage;
+    const Node& n = *g.node(mod);
+    const MeshPtr& result = n.as<MeshPtr>(kOutMesh);
+    const std::optional<StackBelow> below = stackBelow(n);
+    if (!result || !n.as<bool>(kEnabled) || modifiers::bypassed(n.as<MeshPtr>(kInMesh)) || !below)
+        return cage;
+    if (std::ranges::none_of(below->mods, [](const ModifierNode* m) { return m->as<bool>(m->enabledAttr); }))
+        return result;
+
+    struct Built
+    {
+        std::weak_ptr<const geo::Mesh> cage, result;
+        MeshPtr wire;
+    };
+    // By the modifier's result, which is a new mesh after any change to what it is made from.
+    static auto& cache = *new std::unordered_map<const geo::Mesh*, Built>();
+    if (const auto it = cache.find(result.get()); it != cache.end() && it->second.result.lock() == result && it->second.cage.lock() == cage)
+        return it->second.wire;
+    std::erase_if(cache, [](const auto& kv) { return kv.second.result.expired() || kv.second.cage.expired(); });
+
+    const std::vector<PieceInfo> t = table(g, mod);
+    auto hidden = [&](int id) { return id >= 0 && size_t(id) < t.size() && t[size_t(id)].hidden; };
+    const geo::Mesh cut = parted(n, *cage).mesh;
+    const geo::Mesh caps = capsAny(n) ? cappedPieces(n, *cage) : geo::Mesh();
+    const std::vector<int> capped = geo::pieces::used(caps);
+    auto isCapped = [&](int id) { return std::ranges::find(capped, id) != capped.end(); };
+    geo::Mesh wire = onlyFaces(cut, [&](Index f) {
+        const int id = geo::pieces::pieceOf(cut, f);
+        return !hidden(id) && !isCapped(id);
+    });
+    wire.append(onlyFaces(caps, [&](Index f) { return !hidden(geo::pieces::pieceOf(caps, f)); }));
+    const MeshPtr out = std::make_shared<const geo::Mesh>(std::move(wire));
+    cache[result.get()] = {cage, result, out};
+    return out;
+}
+
+bool capsAny(const Node& n)
+{
+    if (!isPieces(n))
+        return false;
+    if (std::shared_ptr<const PieceTable> t = tableOf(n))
+        for (const PieceInfo& p : t->pieces)
+            if (p.cap)
+                return true;
+    return false;
+}
+
+bool hidesAny(const Node& n)
+{
+    if (!isPieces(n))
+        return false;
+    if (std::shared_ptr<const PieceTable> t = tableOf(n))
+        for (const PieceInfo& p : t->pieces)
+            if (p.hidden)
+                return true;
+    return false;
+}
+
+std::vector<AttrDef> scopeAttrs()
+{
+    AttrDef piece{.name = "piece", .type = PlugType::Int, .defaultValue = int64_t(-1), .flags = AttrInput | AttrStorable,
+                  .doc = "Work on one piece of a mesh with pieces, by id (the Pieces card's order from 0); -1 works on the whole mesh. Put the "
+                         "modifier above Pieces, where the pieces and their caps exist.",
+                  .minValue = -1.0, .category = "Pieces"};
+    AttrDef faces{.name = "pieceFaces", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable,
+                  .enumNames = {"wholePiece", "cap"},
+                  .enumDocs = {"Every face of the piece.", "Only the faces its cap made, to extrude or bevel a cap."},
+                  .doc = "With piece: the whole piece, or only its cap.", .category = "Pieces"};
+    return {piece, faces};
+}
+
+geo::Mesh scoped(const geo::Mesh& in, const Node& modifier, const std::function<geo::Mesh(const geo::Mesh&)>& fn)
+{
+    const NodeType& t = modifier.type();
+    const int pa = t.attrIndex("piece"), fa = t.attrIndex("pieceFaces");
+    const int piece = pa >= 0 ? int(modifier.as<int64_t>(pa)) : -1;
+    if (piece < 0 || !in.faceAttrs().has(geo::pieces::kLayer))
+        return fn(in);
+    const bool capOnly = fa >= 0 && modifier.as<int64_t>(fa) == 1;
+    std::span<const bool> cap = in.faceAttrs().get<bool>(geo::pieces::kCapLayer);
+    std::vector<char> inside(in.faceCapacity(), 0);
+    for (geo::Index f = 0; f < in.faceCapacity(); ++f)
+        if (in.faceValid(f) && geo::pieces::pieceOf(in, f) == piece)
+            inside[f] = !capOnly || (f < cap.size() && cap[f]);
+    // The pieces' split normals are stored per corner: faces the modifier makes would copy them wrong, so it runs without
+    // them and the part's normals are worked out again from its own result.
+    const bool storedNormals = in.cornerAttrs().has(geo::attr::kNormal);
+    return geo::pieces::applyToFaces(in, inside, [&](const geo::Mesh& part) {
+        if (!storedNormals)
+            return fn(part);
+        geo::Mesh bare = part;
+        bare.cornerAttrs().remove(geo::attr::kNormal);
+        bare.cornerAttrs().remove(geo::attr::kTangent);
+        geo::Mesh out = fn(bare);
+        // Edges the modifier folded sharply shade hard, as the cap's own rim does.
+        std::span<bool> hard = out.edgeAttrs().getOrAdd<bool>(geo::attr::kHard);
+        const double cosLimit = std::cos(glm::radians(30.0));
+        for (geo::Index e = 0; e < out.edgeCapacity(); ++e)
+            if (out.edgeValid(e) && out.edgeFaceCount(e) == 2)
+            {
+                const geo::Index c = out.edgeCorner(e);
+                if (glm::dot(out.faceNormal(out.cornerFace(c)), out.faceNormal(out.cornerFace(out.cornerRadial(c)))) < cosLimit)
+                    hard[e] = true;
+            }
+        geo::updateCornerNormals(out);
+        return out;
+    });
+}
+
+MeshPtr capsThrough(Graph& g, NodeId modifier, NodeId applied)
+{
+    g.evaluate();
+    const Node* n = g.node(modifier);
+    if (!n || !isPieces(*n) || !capsAny(*n))
+        return nullptr;
+    const std::optional<StackBelow> below = stackBelow(*n);
+    if (!below)
+        return nullptr;
+    const auto last = std::ranges::find(below->mods, applied, [](const ModifierNode* m) { return m->id(); });
+    if (last == below->mods.end())
+        return nullptr;
+    const geo::Mesh start = cappedPieces(*n, *below->base);
+    if (start.numFaces() == 0)
+        return nullptr;
+    // Each piece on its own, as piecesResult runs them.
+    geo::Mesh out;
+    for (int id : geo::pieces::used(start))
+    {
+        geo::Mesh m = runStack(onlyFaces(start, [&](Index f) { return geo::pieces::pieceOf(start, f) == id; }),
+                               std::span(below->mods.data(), size_t(last - below->mods.begin()) + 1));
+        if (out.empty())
+            out = std::move(m);
+        else
+            out.append(m);
+    }
+    return std::make_shared<geo::Mesh>(std::move(out));
+}
+
+void storeCaps(Graph& g, NodeId modifier, MeshPtr caps)
+{
+    g.evaluate();
+    const std::optional<StackBelow> below = stackBelow(*g.node(modifier));
+    if (!below)
+        return;
+    const Node& n = *g.node(modifier);
+    g.setValue({modifier, kCapKey, -1}, json{{"base", capKeyOf(n, *below->base)}, {"plane", capPlaneOf(n)}}.dump());
+    g.setValue({modifier, kCapSource, -1}, std::move(caps));
+}
 
 void commit(Graph& g, NodeId modifier)
 {
     Node* n = g.node(modifier);
     if (!n || !isPieces(*n))
         return;
-    // The stack under Pieces bakes first, so the split below is made from the finished shape.
-    if (const auto below = g.source({modifier, kInMesh, -1}); below && modifiers::asModifier(g.node(below->node)))
-        ops::execute("applyModifier", {{"args", {g.node(below->node)->path()}}});
     const NodeId mesh = modifiers::meshOf(g, modifier);
     if (mesh == kNoNode)
         return;
@@ -1099,7 +1526,10 @@ void commit(Graph& g, NodeId modifier)
     const MeshPtr in = n->as<MeshPtr>(kInMesh);
     if (!in)
         return;
+    // Worked out while the stack under Pieces is still there: caps are made through it, so baking it first would change them.
     geo::Mesh result = piecesResult(*in, *n, true);
+    if (const auto below = g.source({modifier, kInMesh, -1}); below && modifiers::asModifier(g.node(below->node)))
+        ops::execute("applyModifier", {{"args", {g.node(below->node)->path()}}});
     const PlugRef base = modifiers::editPlug(g, mesh);
     g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(result))));
     // Caps and the plane's cut are in the mesh now: making them again would double them.
@@ -1107,6 +1537,8 @@ void commit(Graph& g, NodeId modifier)
     for (PieceInfo& p : t)
         p.cap = false;
     storeTable(g, modifier, std::move(t));
+    g.setValue({modifier, kCapSource, -1}, MeshPtr());
+    g.setValue({modifier, kCapKey, -1}, std::string());
     for (int attr : {kPlaneMatrix, kPlaneWidth, kPlaneLength, kPlaneUnbound})
         if (g.source({modifier, attr, -1}))
             g.disconnect({modifier, attr, -1});
@@ -1193,6 +1625,10 @@ void registerTypes()
         {.name = "planeLength", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrInput | AttrHidden, .doc = "The split plane's length."},
         {.name = "planeUnbound", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrHidden,
          .doc = "The split plane cuts everywhere rather than within its rectangle."},
+        {.name = "capSource", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrStorable | AttrHidden,
+         .doc = "The capped pieces as shaped by modifiers since applied, which caps go on from while capKey still describes the mesh."},
+        {.name = "capKey", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable | AttrHidden,
+         .doc = "The base mesh, cap settings and split plane capSource was made for."},
     };
     t.create = [] { return std::make_unique<PiecesModifierNode>(); };
     types::registerType(std::move(t));
@@ -1368,7 +1804,7 @@ void registerCommands()
             Graph& g = graph();
             g.evaluate();
             std::vector<NodeId> meshes;
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
                 if (Node* n = g.find(name); n && n->type().isA("mesh"))
                     meshes.push_back(instancing::root(g, n->id()));
             const math::AxisBasis& basis = math::axisBasis();
@@ -1416,7 +1852,7 @@ void registerCommands()
             g.evaluate();
             NodeId plane = kNoNode;
             std::vector<NodeId> meshes;
-            for (const std::string& name : withGroupMeshes(a.objects()))
+            for (const std::string& name : a.objects())
             {
                 Node* n = g.find(name);
                 if (!n)
@@ -1457,6 +1893,49 @@ void registerCommands()
         },
     });
 
+
+    ops::registerCommand({
+        .name = "addPieceModifier",
+        .doc = "Add a modifier that works on one piece, or only its cap, such as an extrude raising a pillar's top or a bevel on a door's "
+               "cut edge. It goes above Pieces, where the pieces and caps exist, so the split stays live. Returns the modifier.",
+        .positionalDoc = "mesh",
+        .flags = {{"kind", "k", T::String, "extrude", "The modifier kind, as addModifier takes it (extrude, bevel, subdivision...)."},
+                  {"piece", "p", T::Any, 0, "The piece, by name or id."},
+                  {"faces", "f", T::String, "cap", "cap: only the faces the piece's cap made. wholePiece: every face of the piece.", {"cap", "wholePiece"}}},
+        .run = [](const Args& a) -> json {
+            Graph& g = graph();
+            const std::vector<std::string> objs = a.objects();
+            if (objs.empty())
+                throw CommandError("addPieceModifier: name a mesh");
+            const NodeId mesh = meshOfArg(g, objs.back(), "addPieceModifier");
+            const NodeId mod = find(g, mesh);
+            if (mod == kNoNode)
+                throw CommandError("addPieceModifier: " + g.node(mesh)->name() + " has no pieces");
+            std::vector<PieceInfo> t = table(g, mod);
+            const int piece = pieceArg(t, a.flags.value("piece", json(0)), "addPieceModifier");
+            if (piece < 0 || size_t(piece) >= t.size())
+                throw CommandError(std::format("addPieceModifier: no piece {}", piece));
+            const std::string faces = a.get<std::string>("faces", "cap");
+            if (faces != "cap" && faces != "wholePiece")
+                throw CommandError("addPieceModifier: faces is cap or wholePiece");
+            if (faces == "cap" && !t[size_t(piece)].cap)
+                throw CommandError("addPieceModifier: " + t[size_t(piece)].name + " has no cap. Turn its Cap on first.");
+            UndoChunk chunk("Add Piece Modifier");
+            const NodeId added = modifiers::add(g, mesh, a.get<std::string>("kind", "extrude"), json::object());
+            Node& n = *g.node(added);
+            if (n.type().attrIndex("piece") < 0)
+                throw CommandError("addPieceModifier: a " + n.type().name + " can't work on one piece");
+            // New modifiers go under Pieces: this one belongs above it.
+            ops::execute("moveModifier", {{"args", {n.path()}}, {"by", 1}});
+            g.setValue({added, n.type().attrIndex("piece"), -1}, int64_t(piece));
+            g.setValue({added, n.type().attrIndex("pieceFaces"), -1}, int64_t(faces == "cap" ? 1 : 0));
+            // What was selected when it was added belongs to another mesh shape: it works on the whole of its piece or cap.
+            if (const int c = n.type().attrIndex("components"); c >= 0)
+                g.setValue({added, c, -1}, DataPtr());
+            return n.path();
+        },
+    });
+
     ops::registerCommand({
         .name = "editPiece",
         .doc = "Change one piece of a mesh: its name, whether its seam border is capped, whether it takes the mesh's collision, and "
@@ -1465,6 +1944,12 @@ void registerCommands()
         .flags = {{"piece", "p", T::Any, 0, "The piece, by name or id."},
                   {"name", "n", T::String, nullptr, "New name."},
                   {"cap", "", T::Bool, nullptr, "Close its border along seams with a face."},
+                  {"capInset", "", T::Float, nullptr, "Inset the cap from its border, cm. With capHeight it makes a raised or sunk panel."},
+                  {"capHeight", "", T::Float, nullptr, "Raise the cap along its normal, cm. Negative sinks it."},
+                  {"capSides", "", T::String, nullptr,
+                   "Where the inset applies. long: only along the two long sides of a wall, so the raised panel runs out flush through both "
+                   "ends and the piece across the seam is notched to fit over it.",
+                   {"all", "long"}},
                   {"collision", "", T::Bool, nullptr, "Give it the mesh's simple collision on export."},
                   {"hidden", "", T::Bool, nullptr, "Hide it in the viewport. Exports keep it."}},
         .run = [](const Args& a) -> json {
@@ -1491,6 +1976,12 @@ void registerCommands()
             }
             if (a.has("cap"))
                 p.cap = a.get<bool>("cap");
+            if (a.has("capInset"))
+                p.capInset = a.get<double>("capInset");
+            if (a.has("capHeight"))
+                p.capHeight = a.get<double>("capHeight");
+            if (a.has("capSides"))
+                p.capLongSides = a.get<std::string>("capSides") == "long";
             if (a.has("collision"))
                 p.collision = a.get<bool>("collision");
             if (a.has("hidden"))
@@ -1502,7 +1993,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "pieces",
-        .doc = "A mesh's pieces: {mesh, modifier, layout, pieces: [{id, name, faces, cap, collision, hidden}], seamEdges}.",
+        .doc = "A mesh's pieces: {mesh, modifier, layout, plane, pieces: [{id, name, faces, cap, capInset, capHeight, capSides, capSidesFailed, collision, hidden}], "
+               "seamEdges}.",
         .positionalDoc = "mesh or piecesModifier",
         .undoable = false,
         .run = [](const Args& a) -> json {
