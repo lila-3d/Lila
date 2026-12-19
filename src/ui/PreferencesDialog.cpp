@@ -1024,6 +1024,8 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         sectionHeader(viewport, "Camera");
         numberField(viewport, "Frame Selected zoom", "/viewport/frameSelected/zoomFactor", 3.0, 0.1, 100.0, 0.25, 2);
         pageTip(viewport, "2 ends twice as close as a plain fit, below 1 further out.");
+        numberField(viewport, "Frame joint reach", "/viewport/frameSelected/jointScale", 3.0, 0.1, 20.0, 0.25, 2);
+        pageTip(viewport, "A framed joint takes in this many lengths of its longest bone, before the zoom.");
         numberField(viewport, "Frame All zoom", "/viewport/frameAll/zoomFactor", 1.0, 0.1, 100.0, 0.25, 2);
         pageTip(viewport, "2 ends twice as close as a plain fit, below 1 further out.");
         toggleField(viewport, "Frame Under Cursor zooms in", "/viewport/frameUnderCursor/zoom", true);
