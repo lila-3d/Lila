@@ -67,8 +67,11 @@ struct MeshEntry
     bool proxy = false;
 };
 
-/** Modifier-added edges are drawn at this fraction of the wire colour the mesh would otherwise get. */
-constexpr float kModifierWireShade = 0.5f;
+/**
+ * Modifier-added edges are drawn at this fraction of the linear wire colour the mesh would otherwise get. Other selected
+ * objects keep their full colour: theirs is already a step down from the lead, and any darker matches a lit surface.
+ */
+constexpr float kModifierWireShade = 0.7f;
 
 /** The edges of a cube from 0 to 1. */
 std::shared_ptr<const render::RenderMesh> unitBoxWire()
@@ -779,7 +782,8 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
                                    : (f.flags & render::DrawUnderSelected) ? s.wireUnderSelected
                                    : d.wireColor.a > 0.0f                  ? d.wireColor
                                                                            : s.wireDefault;
-            d.wireColor = glm::vec4(glm::vec3(base) * kModifierWireShade, 1.0f);
+            const float shade = !e.hilite && (f.flags & render::DrawSelectedOther) ? 1.0f : kModifierWireShade;
+            d.wireColor = glm::vec4(glm::vec3(base) * shade, 1.0f);
             continue;
         }
         d.flags |= f.flags;
