@@ -1376,7 +1376,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         pageTip(tools, "Off, Shift-drag gives fine control. Y does while this is on.");
         sectionHeader(tools, "Picking a Tool Finishes the Last Operation");
         toggleField(tools, "Select", adjustLastOp::kSettleOnSelectPref, true);
-        toggleField(tools, "Move, Rotate, Scale", adjustLastOp::kSettleOnTransformPref, false);
+        toggleField(tools, "Move, Rotate, Scale", adjustLastOp::kSettleOnTransformPref, true);
         pageTip(tools, "Like Esc, it ends a live extrude and closes the in-view popup.");
         sectionHeader(tools, "Whole Gizmo While Dragging");
         toggleField(tools, "Move", "/manipulator/wholeWhileDragging/move", false);

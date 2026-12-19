@@ -79,7 +79,7 @@ namespace adjustLastOp
 inline constexpr const char* kEnabledPref = "/modeling/adjustLastOp";
 
 /** Tracks the last op and pops the in-view editor after adjustable UI commands. Registers "adjustLastOp.*" actions. */
-/** Prefs (general): picking the Select tool, or Move/Rotate/Scale, settles the last op. Select defaults on, the others off. */
+/** Prefs (general): picking the Select tool, or Move/Rotate/Scale, settles the last op; default on. */
 inline constexpr const char* kSettleOnSelectPref = "/modeling/settleOnSelectTool";
 inline constexpr const char* kSettleOnTransformPref = "/modeling/settleOnTransformTools";
 
