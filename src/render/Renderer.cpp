@@ -585,9 +585,6 @@ struct PointsCullPush
 };
 static_assert(sizeof(PointsCullPush) == 128, "matches CullPush in points_cull.slang");
 
-/** Pixels' worth of world distance that lines over meshes are pulled toward the camera, plus half their width. */
-constexpr double kLinePullPixels = 2.0;
-
 /**
  * Clip-space z scale (x) and w factor (y) that move a point toward the camera along its own view ray by `pixels`
  * pixels' worth of world distance at its depth, leaving its screen position alone. Rasterizer depth bias never reaches

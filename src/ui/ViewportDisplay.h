@@ -9,6 +9,11 @@
 #include <algorithm>
 #include <string_view>
 
+namespace lila::ui
+{
+struct ViewInfo;
+}
+
 namespace lila::ui::viewportDisplay
 {
 /**
@@ -162,6 +167,12 @@ LILA_UI_API ComponentThickness componentThickness();
  * width beyond it scales with the display like the drawn components do.
  */
 inline float hairlineWidth(double logical, double dpr) { return float(std::max(1.0, 1.0 + (logical - 1.0) * dpr)); }
+
+/**
+ * How far, in cm, the component wire at a point is drawn toward the camera. A surface in front by less doesn't hide the
+ * wire, so it doesn't stop a pick either: a subdivided result lies just over its cage.
+ */
+LILA_UI_API double wirePull(const ViewInfo& view, const glm::dvec3& at, double dpr);
 
 /** Curve line and halo widths for the display scale: 2 px curves, 3 px highlighted, each with a 1 px dark rim. */
 inline void applyCurveWidths(render::FrameState& s, double dpr)

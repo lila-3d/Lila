@@ -16,6 +16,9 @@ namespace lila::render
 /** FrameState::frameCap: draw at the display's refresh rate. */
 inline constexpr int kFrameCapRefresh = -1;
 
+/** Device pixels' worth of world distance that lines over meshes are pulled toward the camera, plus half their width. */
+inline constexpr double kLinePullPixels = 2.0;
+
 /**
  * A world-space (or, in FrameState::overlay, NDC) vertex. World positions are double: the renderer rebases them on the
  * eye before they become float, so lines stay exact far from the origin.
