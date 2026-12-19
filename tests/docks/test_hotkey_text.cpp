@@ -43,6 +43,33 @@ TEST_CASE("hotkey text spelled with a shifted symbol parses to Shift plus the ke
     CHECK(hotkeys::parse("]")->key() == Qt::Key_BracketRight);
 }
 
+#ifdef _WIN32
+TEST_CASE("Ctrl+` is the key pressed whatever character and virtual key the input method reports")
+{
+    lila::PrefStore::get().setDefaults("hotkeys", "test-grave",
+                                 {{"contexts", {{"global", {{"Ctrl+`", "test.grave"}, {"Ctrl+Shift+2", "test.two"}}}}}});
+    Hotkeys::get().install();
+    const auto shift = Qt::ControlModifier | Qt::ShiftModifier;
+    for (quint32 vk : {0xC0u, 0xE5u, 0xF3u, 0xF4u, 0u})
+    {
+        CAPTURE(vk);
+        QKeyEvent grave(QEvent::KeyPress, Qt::Key_At, Qt::ControlModifier, 0x29, vk, 0);
+        CHECK(Hotkeys::get().isKeyFor(&grave, "test.grave"));
+        CHECK_FALSE(Hotkeys::get().isKeyFor(&grave, "test.two"));
+        CHECK(hotkeys::chordFromEvent(&grave) == hotkeys::parse("Ctrl+`"));
+        QKeyEvent shifted(QEvent::KeyPress, Qt::Key_At, shift, 0x29, vk, 0);
+        CHECK_FALSE(Hotkeys::get().isKeyFor(&shifted, "test.two"));
+    }
+    // A key the layout has no character for is nobody's hotkey.
+    QKeyEvent unknown(QEvent::KeyPress, Qt::Key_At, Qt::ControlModifier, 0, 0xE5, 0);
+    CHECK_FALSE(Hotkeys::get().isKeyFor(&unknown, "test.two"));
+    QKeyEvent two(QEvent::KeyPress, Qt::Key_At, shift, 0x03, '2', 0);
+    CHECK(Hotkeys::get().isKeyFor(&two, "test.two"));
+    CHECK_FALSE(Hotkeys::get().isKeyFor(&two, "test.grave"));
+    lila::PrefStore::get().removeDefaults("hotkeys", "test-grave");
+}
+#endif
+
 namespace
 {
 std::vector<std::string>& ranActions()

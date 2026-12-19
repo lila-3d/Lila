@@ -26,10 +26,6 @@
 
 #include <algorithm>
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
 namespace lila::ui
 {
 namespace
@@ -74,25 +70,7 @@ uint32_t eventScancode(QKeyEvent* e)
 #endif
 }
 
-/**
- * The key pressed, by its label. Windows reports Ctrl with a symbol key by the control character it types, so Ctrl+`
- * arrives as '@' and would read as Ctrl+Shift+2; the layout's own character for the virtual key is the key pressed.
- */
-int eventKey(QKeyEvent* e)
-{
-#ifdef _WIN32
-    const auto mods = e->modifiers();
-    if ((mods & Qt::ControlModifier) && !(mods & Qt::ShiftModifier) && hotkeys::unshiftedUsKey(e->key()) != e->key())
-    {
-        UINT vk = e->nativeVirtualKey();
-        if (!vk && e->nativeScanCode())
-            vk = MapVirtualKeyW(e->nativeScanCode(), MAPVK_VSC_TO_VK);
-        if (UINT ch = MapVirtualKeyW(vk, MAPVK_VK_TO_CHAR) & 0x7FFF; ch > 0x20)
-            return QChar(char16_t(ch)).toUpper().unicode();
-    }
-#endif
-    return e->key();
-}
+using hotkeys::eventKey;
 
 bool isStandardTextEdit(int mods, int key)
 {
