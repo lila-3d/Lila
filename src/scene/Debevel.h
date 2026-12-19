@@ -10,7 +10,7 @@
 
 namespace lila::geo
 {
-class PickFollower;
+class PickMap;
 }
 
 namespace lila::scene
@@ -46,7 +46,7 @@ struct DebevelState final : Data
 namespace debevel
 {
 /** A direct edit of the mesh under the modifier: its overrides follow their faces. Records undo with the edit. */
-LILA_SCENE_API void baseRemapped(Graph& g, Node& modifier, const geo::PickFollower& follow, const geo::Mesh& before, const geo::Mesh& base);
+LILA_SCENE_API void baseRemapped(Graph& g, Node& modifier, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base);
 /** Drops the overrides matching no face of the modifier's input. Returns how many. */
 LILA_SCENE_API int dropLost(Graph& g, Node& modifier);
 

@@ -125,9 +125,9 @@ LILA_SCENE_API NodeId meshOf(Graph& g, NodeId modifier);
 LILA_SCENE_API void setCreateHook(const std::string& type, std::function<void(Graph&, Node& modifier, NodeId mesh)> hook);
 
 /**
- * A direct edit compacted the base mesh: picks of the first modifier in the stack follow their edges and faces, onto every
- * piece of a split one, and go when theirs was deleted. Picks higher up are left, since changing a modifier below can bring
- * theirs back. Records undo with the edit.
+ * A direct edit compacted the base mesh: modifiers' picks follow their edges and faces, onto every piece of a split one, and
+ * go when the edit deleted theirs. Picks above other modifiers are traced through them by the base faces they come from, and
+ * stay as they are where that can't tell. Records undo with the edit.
  */
 LILA_SCENE_API void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const MeshPtr& before, const geo::Mesh& base);
 

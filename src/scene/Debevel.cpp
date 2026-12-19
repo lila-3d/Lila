@@ -300,7 +300,7 @@ std::shared_ptr<const DebevelState> state(Graph& g, NodeId modifier)
     return std::dynamic_pointer_cast<const DebevelState>(n->as<DataPtr>(kState));
 }
 
-void baseRemapped(Graph& g, Node& modifier, const geo::PickFollower& follow, const geo::Mesh& before, const geo::Mesh& base)
+void baseRemapped(Graph& g, Node& modifier, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base)
 {
     if (!isDebevel(modifier))
         return;
@@ -311,11 +311,18 @@ void baseRemapped(Graph& g, Node& modifier, const geo::PickFollower& follow, con
     const bool same = sameTopology(before, *o);
     auto followed = [&](const std::vector<geo::FaceRef>& refs) {
         std::vector<Index> faces;
-        for (const geo::FaceRef& r : refs)
-            std::ranges::copy(follow.face(matcher.find(r, same)), std::back_inserter(faces));
+        std::vector<geo::FaceRef> out;
+        for (geo::FaceRef r : refs)
+            if (const auto now = follow.face(matcher.find(r, same)))
+                std::ranges::copy(*now, std::back_inserter(faces));
+            else
+            {
+                // Only its position can find it again.
+                r.face = geo::kInvalid;
+                out.push_back(r);
+            }
         std::ranges::sort(faces);
         faces.erase(std::ranges::unique(faces).begin(), faces.end());
-        std::vector<geo::FaceRef> out;
         for (Index f : faces)
             out.push_back(geo::faceRef(base, f));
         return out;

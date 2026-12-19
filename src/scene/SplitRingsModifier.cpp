@@ -185,7 +185,7 @@ Selection selection(Graph& g, NodeId modifier)
     return out;
 }
 
-void baseRemapped(Graph& g, Node& modifier, const geo::PickFollower& follow, const geo::Mesh& before, const geo::Mesh& base)
+void baseRemapped(Graph& g, Node& modifier, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base)
 {
     if (!isSplitRings(modifier))
         return;

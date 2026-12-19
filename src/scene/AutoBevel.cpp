@@ -379,7 +379,7 @@ NodeId meshOf(Graph& g, NodeId modifier)
     return kNoNode;
 }
 
-void baseRemapped(Graph& g, Node& modifier, const geo::PickFollower& follow, const geo::Mesh& before, const geo::Mesh& base)
+void baseRemapped(Graph& g, Node& modifier, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base)
 {
     if (!isAutoBevel(modifier))
         return;
@@ -388,15 +388,27 @@ void baseRemapped(Graph& g, Node& modifier, const geo::PickFollower& follow, con
         return;
     const geo::EdgeMatcher matcher(before);
     const bool same = sameTopology(before, *o);
-    auto followed = [&](const std::vector<geo::EdgeRef>& refs) {
+    std::vector<geo::EdgeRef> unknown[2];
+    auto followed = [&](const std::vector<geo::EdgeRef>& refs, std::vector<geo::EdgeRef>& kept) {
         std::vector<Index> edges;
-        for (const geo::EdgeRef& r : refs)
-            std::ranges::copy(follow.edge(matcher.find(r, same)), std::back_inserter(edges));
+        for (geo::EdgeRef r : refs)
+            if (const auto now = follow.edge(matcher.find(r, same)))
+                std::ranges::copy(*now, std::back_inserter(edges));
+            else
+            {
+                // Only its position can find it again.
+                r.edge = r.p0 = r.p1 = geo::kInvalid;
+                kept.push_back(r);
+            }
         std::ranges::sort(edges);
         edges.erase(std::ranges::unique(edges).begin(), edges.end());
         return edges;
     };
-    g.setValue({modifier.id(), kOverrides, -1}, DataPtr(overridesFor(base, followed(o->add), followed(o->remove))));
+    const std::vector<Index> add = followed(o->add, unknown[0]), remove = followed(o->remove, unknown[1]);
+    auto next = overridesFor(base, add, remove);
+    std::ranges::copy(unknown[0], std::back_inserter(next->add));
+    std::ranges::copy(unknown[1], std::back_inserter(next->remove));
+    g.setValue({modifier.id(), kOverrides, -1}, DataPtr(next));
 }
 
 int dropLost(Graph& g, Node& modifier)

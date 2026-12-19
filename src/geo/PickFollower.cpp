@@ -9,6 +9,8 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <span>
+#include <tuple>
 #include <utility>
 
 namespace lila::geo
@@ -111,14 +113,14 @@ const PickFollower::Added& PickFollower::added() const
     return *mAdded;
 }
 
-std::vector<Index> PickFollower::edge(Index old) const
+std::optional<std::vector<Index>> PickFollower::edge(Index old) const
 {
     if (!mBefore.edgeValid(old))
-        return {};
+        return std::vector<Index>();
     const glm::dvec3 a = mBefore.position(mBefore.edgePoint(old, 0)), b = mBefore.position(mBefore.edgePoint(old, 1));
     const double length = glm::length(b - a);
     if (length <= mTol)
-        return {};
+        return std::vector<Index>();
     const glm::dvec3 dir = (b - a) / length;
     auto onEdge = [&](const glm::dvec3& p) {
         const double t = glm::dot(p - a, dir);
@@ -153,10 +155,10 @@ std::vector<Index> PickFollower::edge(Index old) const
     return out;
 }
 
-std::vector<Index> PickFollower::face(Index old) const
+std::optional<std::vector<Index>> PickFollower::face(Index old) const
 {
     if (!mBefore.faceValid(old))
-        return {};
+        return std::vector<Index>();
     const Outline was(mBefore, old, mTol);
     auto isPiece = [&](Index f) { return glm::dot(mAfter.faceNormal(f), was.normal) > 0.5 && was.contains(mAfter.faceCentroid(f)); };
 
@@ -195,5 +197,132 @@ std::vector<Index> PickFollower::face(Index old) const
                 break;
             }
     return out;
+}
+
+void PickFollower::tagFaces(Mesh& before, Mesh& after) const
+{
+    std::span<int32_t> from = before.faceAttrs().getOrAdd<int32_t>(kOriginLayer);
+    std::span<int32_t> to = after.faceAttrs().getOrAdd<int32_t>(kOriginLayer);
+    std::ranges::fill(to, 0);
+    for (Index f = 0; f < mBefore.faceCapacity(); ++f)
+    {
+        if (!mBefore.faceValid(f))
+            continue;
+        from[f] = int32_t(f) + 1;
+        const Index image = mapped(mRemap.faces, f);
+        // Only a face the edit reshaped can have been split, so the rest skip the search for pieces.
+        if (image != kInvalid && mAfter.faceValid(image) && mAfter.faceArea(image) >= mBefore.faceArea(f) * (1.0 - 1e-6))
+            to[image] = int32_t(f) + 1;
+        else if (const auto pieces = face(f))
+            for (Index piece : *pieces)
+                if (to[piece] == 0)
+                    to[piece] = int32_t(f) + 1;
+    }
+}
+
+namespace
+{
+std::span<const int32_t> originsOf(const Mesh& m) { return m.faceAttrs().get<int32_t>(PickFollower::kOriginLayer); }
+
+/** The tags of the faces either side of an edge, lower first, 0 at a border. */
+std::pair<int32_t, int32_t> sides(const Mesh& m, std::span<const int32_t> origins, Index e)
+{
+    int32_t tags[2] = {0, 0};
+    int n = 0;
+    m.forEachEdgeCorner(e, [&](Index c) {
+        if (n < 2)
+            tags[n++] = origins[m.cornerFace(c)];
+    });
+    return {std::min(tags[0], tags[1]), std::max(tags[0], tags[1])};
+}
+
+/**
+ * The one of now that old, one of was, became: the same place in the list when a modifier made as many from the base face
+ * again, from whichever end lies closer, else the nearest. kInvalid when that is further off than its size explains.
+ */
+template <typename Fn> Index counterpart(const std::vector<Index>& was, const std::vector<Index>& now, Index old, double size, const Fn& distance)
+{
+    const Index nearest = *std::ranges::min_element(now, {}, distance);
+    if (was.size() == now.size())
+    {
+        const size_t i = size_t(std::ranges::lower_bound(was, old) - was.begin());
+        const Index same = now[i], mirrored = now[now.size() - 1 - i];
+        const Index ranked = distance(same) <= distance(mirrored) ? same : mirrored;
+        if (distance(ranked) <= distance(nearest) + size)
+            return ranked;
+    }
+    return distance(nearest) <= size * 0.5 ? nearest : kInvalid;
+}
+
+uint64_t key(std::pair<int32_t, int32_t> tags) { return uint64_t(uint32_t(tags.first)) << 32 | uint32_t(tags.second); }
+} // namespace
+
+TrackedPicks::TrackedPicks(const Mesh& before, const Mesh& after, const std::unordered_set<int32_t>& alive)
+    : mBefore(before), mAfter(after), mAlive(alive), mMatcher(std::make_unique<EdgeMatcher>(after))
+{
+    LILA_ZONE();
+
+    for (auto [m, edges, faces] : {std::tuple{&before, &mEdgesWere, &mFacesWere}, {&after, &mEdges, &mFaces}})
+    {
+        const std::span<const int32_t> origins = originsOf(*m);
+        if (origins.empty())
+            return;
+        for (Index e = 0; e < m->edgeCapacity(); ++e)
+            if (m->edgeValid(e))
+                (*edges)[key(sides(*m, origins, e))].push_back(e);
+        for (Index f = 0; f < m->faceCapacity(); ++f)
+            if (m->faceValid(f))
+                (*faces)[origins[f]].push_back(f);
+    }
+}
+
+TrackedPicks::~TrackedPicks() = default;
+
+std::optional<std::vector<Index>> TrackedPicks::edge(Index old) const
+{
+    const std::span<const int32_t> origins = originsOf(mBefore);
+    if (!mBefore.edgeValid(old) || origins.empty())
+        return std::nullopt;
+    std::pair<int32_t, int32_t> tags = sides(mBefore, origins, old);
+    const bool tagged = tags.first > 0 || tags.second > 0;
+    for (int32_t* t : {&tags.first, &tags.second})
+        if (*t > 0 && !mAlive.contains(*t))
+            *t = 0;
+    if (tagged && tags.first == 0 && tags.second == 0)
+        return std::vector<Index>();
+    EdgeMatch how = EdgeMatch::Lost;
+    if (const Index e = mMatcher->find(edgeRef(mBefore, old), false, &how); how == EdgeMatch::Position)
+        return std::vector<Index>{e};
+    if (!tagged)
+        return std::nullopt;
+    if (tags.first > tags.second)
+        std::swap(tags.first, tags.second);
+    const auto it = mEdges.find(key(tags));
+    if (it == mEdges.end())
+        return std::nullopt;
+
+    const glm::dvec3 a = mBefore.position(mBefore.edgePoint(old, 0)), b = mBefore.position(mBefore.edgePoint(old, 1));
+    // Both ends count, so an edge crossing at the middle isn't taken for the pick.
+    const Index now = counterpart(mEdgesWere.at(key(sides(mBefore, origins, old))), it->second, old, glm::length(b - a), [&](Index e) {
+        const glm::dvec3 c = mAfter.position(mAfter.edgePoint(e, 0)), d = mAfter.position(mAfter.edgePoint(e, 1));
+        return std::min(glm::length(c - a) + glm::length(d - b), glm::length(c - b) + glm::length(d - a)) * 0.5;
+    });
+    return now == kInvalid ? std::nullopt : std::optional(std::vector<Index>{now});
+}
+
+std::optional<std::vector<Index>> TrackedPicks::face(Index old) const
+{
+    const std::span<const int32_t> origins = originsOf(mBefore);
+    if (!mBefore.faceValid(old) || origins.empty() || origins[old] == 0)
+        return std::nullopt;
+    if (!mAlive.contains(origins[old]))
+        return std::vector<Index>();
+    const auto it = mFaces.find(origins[old]);
+    if (it == mFaces.end())
+        return std::nullopt;
+    const glm::dvec3 centre = mBefore.faceCentroid(old);
+    const Index now = counterpart(mFacesWere.at(origins[old]), it->second, old, std::sqrt(mBefore.faceArea(old)),
+                                  [&](Index f) { return glm::length(mAfter.faceCentroid(f) - centre); });
+    return now == kInvalid ? std::nullopt : std::optional(std::vector<Index>{now});
 }
 } // namespace lila::geo

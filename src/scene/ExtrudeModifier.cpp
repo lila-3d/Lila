@@ -196,6 +196,13 @@ void extrudeModifier::markComponents(geo::Mesh& m, const Node& modifier)
             marks[ids[i]] = int32_t(i) + 1;
 }
 
+bool extrudeModifier::allFound(const geo::Mesh& m, const ExtrudeComponents& c)
+{
+    bool exact = true;
+    findEach(m, c, exact);
+    return exact;
+}
+
 bool extrudeModifier::hasMarks(const geo::Mesh& m, NodeId modifier)
 {
     const std::string layer = markLayer(modifier);
@@ -434,7 +441,7 @@ std::optional<Resolved> resolve(Graph& g, NodeId modifier)
     return r;
 }
 
-void baseRemapped(Graph& g, Node& modifier, const geo::PickFollower& follow, const geo::Mesh& before, const geo::Mesh& base)
+void baseRemapped(Graph& g, Node& modifier, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base)
 {
     if (!isExtrude(modifier))
         return;
@@ -484,17 +491,30 @@ void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m)
         g.setValue({modifier.id(), ExtrudeModifierNode::kComponents, -1}, next);
 }
 
-DataPtr followComponents(const ExtrudeComponents* c, const geo::PickFollower& follow, const geo::Mesh& before, const geo::Mesh& base)
+DataPtr followComponents(const ExtrudeComponents* c, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base)
 {
     if (!c)
         return nullptr;
     bool exact = true;
+    const std::vector<Index> found = findEach(before, *c, exact);
     std::vector<Index> ids;
-    for (Index id : findEach(before, *c, exact))
-        std::ranges::copy(c->edges ? follow.edge(id) : follow.face(id), std::back_inserter(ids));
+    ExtrudeComponents unknown;
+    for (size_t i = 0; i < found.size(); ++i)
+        if (const auto now = c->edges ? follow.edge(found[i]) : follow.face(found[i]))
+            std::ranges::copy(*now, std::back_inserter(ids));
+        else if (c->edges)
+        {
+            unknown.edgeRefs.push_back(c->edgeRefs[i]);
+            unknown.edgeRefs.back().edge = unknown.edgeRefs.back().p0 = unknown.edgeRefs.back().p1 = geo::kInvalid;
+        }
+        else
+            unknown.faces.push_back({geo::kInvalid, c->faces[i].centre});
     std::ranges::sort(ids);
     ids.erase(std::ranges::unique(ids).begin(), ids.end());
-    return ExtrudeComponents::take(base, c->edges, ids);
+    auto next = ExtrudeComponents::take(base, c->edges, ids);
+    std::ranges::copy(unknown.edgeRefs, std::back_inserter(next->edgeRefs));
+    std::ranges::copy(unknown.faces, std::back_inserter(next->faces));
+    return next;
 }
 
 void registerTypes()

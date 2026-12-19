@@ -11,7 +11,7 @@
 
 namespace lila::geo
 {
-class PickFollower;
+class PickMap;
 }
 
 namespace lila::scene
@@ -81,10 +81,12 @@ LILA_SCENE_API void removeMarks(geo::Mesh& m);
 /** The mesh's selected faces, or edges in edge mode, with their mirror images under symmetry; null in object mode or with none. */
 LILA_SCENE_API DataPtr selectedComponents(Graph& g, NodeId mesh);
 
+/** Whether every stored component is on m, exactly where it was. */
+LILA_SCENE_API bool allFound(const geo::Mesh& m, const ExtrudeComponents& c);
 /** c, taken on before, on the edges or faces of base an edit left in place of its own; null when c is null. */
-LILA_SCENE_API DataPtr followComponents(const ExtrudeComponents* c, const geo::PickFollower& follow, const geo::Mesh& before, const geo::Mesh& base);
+LILA_SCENE_API DataPtr followComponents(const ExtrudeComponents* c, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base);
 /** A direct edit of the mesh under an extrudeModifier: its components follow. Records undo with the edit. */
-LILA_SCENE_API void baseRemapped(Graph& g, Node& modifier, const geo::PickFollower& follow, const geo::Mesh& before, const geo::Mesh& base);
+LILA_SCENE_API void baseRemapped(Graph& g, Node& modifier, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base);
 /** Drops the stored components (extrude, split rings) found nowhere on the modifier's input. Returns how many. */
 LILA_SCENE_API int dropLost(Graph& g, Node& modifier);
 /** Stored components moved with a mesh whose points were transformed; null when there are none. */

@@ -206,7 +206,8 @@ TEST_CASE("extrude modifier follows its faces through a subdivision and bevel un
     CHECK(faces(cube) == 96 + 16);
     run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
     run("deleteComponents");
-    CHECK(run("getAttr", {{"args", {mod + ".lostComponents"}}}) == 1);
+    CHECK(run("getAttr", {{"args", {mod + ".lostComponents"}}}) == 0);
+    CHECK(faces(cube) == 80);
     run("undo");
     CHECK(faces(cube) == 96 + 16);
 
@@ -451,18 +452,22 @@ TEST_CASE("clearLostPicks drops only the picks that match nothing")
 {
     run("newScene");
     std::string cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
-    const int top = faceOnAxis(cube, 1, 1.0);
-    run("addModifier", {{"args", {cube}}, {"kind", "subdivision"}});
-    run("selectComponents", {{"args", {cube}}, {"faces", {top, faceOnAxis(cube, 1, -1.0)}}});
-    const std::string mod = run("addModifier", {{"args", {cube}}, {"kind", "extrude"}, {"params", {{"thickness", 30.0}}}});
-    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
-    run("deleteComponents");
-    CHECK(run("getAttr", {{"args", {mod + ".lostComponents"}}}) == 1);
+    const std::string sub = run("addModifier", {{"args", {cube}}, {"kind", "subdivision"}, {"params", {{"levels", 2}}}});
+    const std::string mod = run("autoBevel", {{"args", {cube}}, {"mode", "manual"}, {"offset", 1.0}})[0];
+    run("bevelEditEdges", {{"args", {mod}}});
+    run("selectComponents", {{"args", {cube}}, {"edges", {0, 1, 2, 3}}});
+    run("bevelApplyEdges", {{"args", {mod}}});
+    auto lost = [&] { return run("getAttr", {{"args", {mod + ".lostOverrides"}}}).get<int>(); };
+    CHECK(lost() == 0);
+
+    run("setAttr", {{"args", {sub + ".levels", 1}}});
+    const int gone = lost();
+    REQUIRE(gone > 0);
     const json shown = run("meshData", {{"args", {cube}}});
-    CHECK(run("clearLostPicks", {{"args", {cube}}}) == 1);
-    CHECK(run("getAttr", {{"args", {mod + ".lostComponents"}}}) == 0);
+    CHECK(run("clearLostPicks", {{"args", {cube}}}) == gone);
+    CHECK(lost() == 0);
     CHECK(run("meshData", {{"args", {cube}}}) == shown);
     CHECK(run("clearLostPicks", {{"args", {mod}}}) == 0);
     run("undo");
-    CHECK(run("getAttr", {{"args", {mod + ".lostComponents"}}}) == 1);
+    CHECK(lost() == gone);
 }

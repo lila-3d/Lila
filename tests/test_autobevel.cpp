@@ -617,3 +617,47 @@ TEST_CASE("auto bevel picks follow a split edge and go with a deleted one")
     CHECK(info()["count"] == 0);
     CHECK(info()["lost"] == 0);
 }
+
+TEST_CASE("auto bevel picks above a subdivision follow edits of the mesh under it")
+{
+    run("newScene");
+    std::string cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    run("addModifier", {{"args", {cube}}, {"kind", "subdivision"}, {"params", {{"levels", 2}}}});
+    std::string mod = run("autoBevel", {{"args", {cube}}, {"mode", "manual"}, {"offset", 1.0}})[0];
+    auto info = [&] { return run("bevelEdgeInfo", {{"args", {mod}}}); };
+    run("bevelEditEdges", {{"args", {mod}}});
+    const geo::Mesh in = *inputOf(mod);
+    // Every edge on the +x half, so some sit on the face deleted below and the rest beside it.
+    std::vector<Index> picked;
+    int onTop = 0;
+    for (Index e = 0; e < in.edgeCapacity(); ++e)
+        if (const glm::dvec3 mid = (in.position(in.edgePoint(e, 0)) + in.position(in.edgePoint(e, 1))) * 0.5; in.edgeValid(e) && mid.x > 1.0)
+            picked.push_back(e);
+    run("selectComponents", {{"args", {cube}}, {"edges", picked}});
+    run("bevelApplyEdges", {{"args", {mod}}});
+    REQUIRE(info()["count"] == picked.size());
+
+    const geo::Mesh cage = *scene::modifiers::cage(scene::Graph::current(), scene::Graph::current().find(cube)->id());
+    Index top = geo::kInvalid;
+    for (Index f = 0; f < cage.faceCapacity(); ++f)
+        if (cage.faceNormal(f).y > 0.9)
+            top = f;
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    run("deleteComponents");
+    CHECK(info()["lost"] == 0);
+    const geo::Mesh now = *inputOf(mod);
+    for (Index e = 0; e < now.edgeCapacity(); ++e)
+        onTop += now.edgeValid(e) && (now.position(now.edgePoint(e, 0)).x + now.position(now.edgePoint(e, 1)).x) * 0.5 > 1.0;
+    CHECK(info()["count"] == onTop);
+    run("undo");
+    CHECK(info()["count"] == picked.size());
+    CHECK(info()["lost"] == 0);
+
+    // A lower modifier's setting is no edit: the picks stay stored and come back with it.
+    const std::string sub = run("modifiers", {{"args", {cube}}})[0];
+    run("setAttr", {{"args", {sub + ".levels", 1}}});
+    CHECK(info()["lost"].get<int>() > 0);
+    run("setAttr", {{"args", {sub + ".levels", 2}}});
+    CHECK(info()["lost"] == 0);
+    CHECK(info()["count"] == picked.size());
+}

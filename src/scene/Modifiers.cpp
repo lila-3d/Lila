@@ -26,7 +26,10 @@
 #include "scene/Transform.h"
 
 #include <map>
+#include <optional>
 #include <set>
+#include <unordered_set>
+#include <utility>
 
 namespace lila::scene
 {
@@ -360,17 +363,87 @@ void setCreateHook(const std::string& type, std::function<void(Graph&, Node& mod
     createHooks()[type] = std::move(hook);
 }
 
+namespace
+{
+/** Whether a modifier stores hand-picked edges or faces. */
+bool holdsPicks(const Node& mod)
+{
+    if (extrudeModifier::storedComponents(mod))
+        return true;
+    if (!autoBevel::isAutoBevel(mod) && !debevel::isDebevel(mod))
+        return false;
+    return mod.as<DataPtr>(mod.type().attrIndex("overrides")) != nullptr;
+}
+
+/** One modifier on a mesh as the viewport runs it, or nullopt when it only runs inside the graph. */
+std::optional<geo::Mesh> runModifier(Graph& g, NodeId id, const geo::Mesh& in)
+{
+    const auto& mod = *static_cast<const ModifierNode*>(g.node(id));
+    if (!mod.as<bool>(mod.enabledAttr))
+        return in;
+    if (!mod.apply || mod.editingInput())
+        return std::nullopt;
+    try
+    {
+        return pieces::scoped(in, mod, [&](const geo::Mesh& m) { return mod.apply(m, mod); });
+    }
+    catch (const std::exception&)
+    {
+        return std::nullopt;
+    }
+}
+
+/** Fills each modifier's input from the first one's. */
+void runStack(Graph& g, const std::vector<NodeId>& mods, std::vector<std::optional<geo::Mesh>>& inputs)
+{
+    for (size_t i = 1; i < mods.size(); ++i)
+        inputs[i] = inputs[i - 1] ? runModifier(g, mods[i - 1], *inputs[i - 1]) : std::nullopt;
+}
+
+void followPicks(Graph& g, Node& mod, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& after)
+{
+    autoBevel::baseRemapped(g, mod, follow, before, after);
+    extrudeModifier::baseRemapped(g, mod, follow, before, after);
+    splitRingsModifier::baseRemapped(g, mod, follow, before, after);
+    debevel::baseRemapped(g, mod, follow, before, after);
+}
+} // namespace
+
 void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const MeshPtr& before, const geo::Mesh& base)
 {
     const std::vector<NodeId> s = stack(g, mesh);
     if (s.empty() || !before)
         return;
-    Node& mod = *g.node(s.front());
     const geo::PickFollower follow(*before, base, remap);
-    autoBevel::baseRemapped(g, mod, follow, *before, base);
-    extrudeModifier::baseRemapped(g, mod, follow, *before, base);
-    splitRingsModifier::baseRemapped(g, mod, follow, *before, base);
-    debevel::baseRemapped(g, mod, follow, *before, base);
+    // What the modifiers below each one made of the mesh before, run while their settings are still those of then.
+    std::vector<std::optional<geo::Mesh>> was(s.size()), now(s.size());
+    const bool above = std::any_of(s.begin() + 1, s.end(), [&](NodeId id) { return holdsPicks(*g.node(id)); });
+    if (above)
+    {
+        was[0].emplace(*before);
+        now[0].emplace(base);
+        follow.tagFaces(*was[0], *now[0]);
+        runStack(g, s, was);
+    }
+    followPicks(g, *g.node(s.front()), follow, *before, base);
+    if (!above)
+        return;
+
+    std::unordered_set<int32_t> alive;
+    for (int32_t tag : std::as_const(*now[0]).faceAttrs().get<int32_t>(geo::PickFollower::kOriginLayer))
+        alive.insert(tag);
+    for (size_t i = 1; i < s.size(); ++i)
+    {
+        Node& mod = *g.node(s[i]);
+        now[i] = now[i - 1] ? runModifier(g, s[i - 1], *now[i - 1]) : std::nullopt;
+        if (!holdsPicks(mod))
+            continue;
+        // Extrude and Split Rings store faces picked on the base mesh, which their marks carry up the stack.
+        if (const ExtrudeComponents* c = extrudeModifier::storedComponents(mod); c && extrudeModifier::allFound(*before, *c))
+            followPicks(g, mod, follow, *before, base);
+        else if (was[i] && now[i])
+            followPicks(g, mod, geo::TrackedPicks(*was[i], *now[i], alive), *was[i], *now[i]);
+    }
 }
 
 int dropLostPicks(Graph& g, NodeId modifier)

@@ -10,7 +10,7 @@
 
 namespace lila::geo
 {
-class PickFollower;
+class PickMap;
 }
 
 namespace lila::scene
@@ -57,7 +57,7 @@ LILA_SCENE_API NodeId meshOf(Graph& g, NodeId modifier);
 LILA_SCENE_API bool editing(const Node& modifier);
 
 /** A direct edit of the mesh under the modifier: its overrides follow their edges. Records undo with the edit. */
-LILA_SCENE_API void baseRemapped(Graph& g, Node& modifier, const geo::PickFollower& follow, const geo::Mesh& before, const geo::Mesh& base);
+LILA_SCENE_API void baseRemapped(Graph& g, Node& modifier, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base);
 /** Drops the overrides matching no edge of the modifier's input. Returns how many. */
 LILA_SCENE_API int dropLost(Graph& g, Node& modifier);
 
