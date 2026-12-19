@@ -44,19 +44,18 @@ void selectWholeInObjectMode(ComponentMode kind)
     Graph& g = graph();
     g.evaluate();
     std::map<NodeId, Ids> all;
-    for (NodeId id : g.selection())
-        if (Node* n = g.node(id); n && n->type().isA("mesh"))
-            if (MeshPtr cage = modifiers::cage(g, id))
-            {
-                const geo::Mesh& m = *cage;
-                Ids ids;
-                const Index count = kind == ComponentMode::Vertex ? m.pointCapacity() : kind == ComponentMode::Edge ? m.edgeCapacity() : m.faceCapacity();
-                for (Index i = 0; i < count; ++i)
-                    if (kind == ComponentMode::Vertex ? m.pointValid(i) : kind == ComponentMode::Edge ? m.edgeValid(i) : m.faceValid(i))
-                        ids.push_back(i);
-                if (!ids.empty())
-                    all[id] = std::move(ids);
-            }
+    for (NodeId id : selectedMeshes(g))
+        if (MeshPtr cage = modifiers::cage(g, id))
+        {
+            const geo::Mesh& m = *cage;
+            Ids ids;
+            const Index count = kind == ComponentMode::Vertex ? m.pointCapacity() : kind == ComponentMode::Edge ? m.edgeCapacity() : m.faceCapacity();
+            for (Index i = 0; i < count; ++i)
+                if (kind == ComponentMode::Vertex ? m.pointValid(i) : kind == ComponentMode::Edge ? m.edgeValid(i) : m.faceValid(i))
+                    ids.push_back(i);
+            if (!ids.empty())
+                all[id] = std::move(ids);
+        }
     if (all.empty())
         return;
     components::setAll(kind == ComponentMode::Vertex ? all : std::map<NodeId, Ids>{}, kind == ComponentMode::Edge ? all : std::map<NodeId, Ids>{},
@@ -424,7 +423,7 @@ void registerMeshEditComponentCommands()
         .flags = {{"offset", "", T::Float, 0.1, "How far a part moves, cm.", {}, {}, 0.0}},
         .run = [](const Args& a) -> json {
             std::map<NodeId, Ids> given;
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
                 given[meshArg(name, "meshSeparateCoplanar").id()] = {};
             int moved = 0;
             editSelected(

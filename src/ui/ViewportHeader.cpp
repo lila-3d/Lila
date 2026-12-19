@@ -1259,8 +1259,8 @@ void ViewportHeader::fillSymmetryMenu(QMenu* menu)
 
     menu->addSection("Plane");
     bool custom = false;
-    for (scene::NodeId id : g.selection())
-        if (const scene::Node* n = g.node(id); n && n->type().isA("mesh") && n->as<int64_t>(scene::MeshNode::kSymmetryPlane) == 1)
+    for (scene::NodeId id : scene::selectedMeshes(g))
+        if (const scene::Node* n = g.node(id); n->as<int64_t>(scene::MeshNode::kSymmetryPlane) == 1)
             custom = true;
     QAction* fromSel = menu->addAction(hdrLabel("mesh.symmetryPlaneFromSelection"));
     fromSel->setToolTip(hdrTip("mesh.symmetryPlaneFromSelection"));

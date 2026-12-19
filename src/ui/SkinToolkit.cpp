@@ -3,6 +3,7 @@
 #include "core/PrefStore.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
+#include "scene/MeshNodes.h"
 #include "scene/Skin.h"
 #include "ui/Actions.h"
 #include "ui/AdjustLastOp.h"
@@ -206,8 +207,8 @@ void SkinToolkit::refreshState()
     scene::Node* mesh = nullptr;
     std::optional<int64_t> method;
     bool mixed = false, anySkin = false;
-    for (scene::NodeId id : g.selection())
-        if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
+    for (scene::NodeId id : scene::selectedMeshes(g))
+        if (scene::Node* n = g.node(id); n)
         {
             if (!mesh)
                 mesh = n;
@@ -252,8 +253,8 @@ void SkinToolkit::setMethod(int method)
     if (method < 0 || method >= int(names.size()))
         return;
     json meshes = json::array();
-    for (scene::NodeId id : g.selection())
-        if (scene::Node* n = g.node(id); n && n->type().isA("mesh") && scene::skin::find(g, id) != scene::kNoNode)
+    for (scene::NodeId id : scene::selectedMeshes(g))
+        if (scene::Node* n = g.node(id); n && scene::skin::find(g, id) != scene::kNoNode)
             meshes.push_back(n->path());
     if (meshes.empty())
         return;

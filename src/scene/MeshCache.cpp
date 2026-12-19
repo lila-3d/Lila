@@ -93,17 +93,13 @@ AttrDef cacheAttr(std::string name, PlugType type, PlugValue def, uint32_t flags
 std::vector<NodeId> meshArgs(Graph& g, const Args& a, const char* cmd)
 {
     std::vector<NodeId> out;
-    for (const std::string& name : a.objects())
+    for (const std::string& name : withGroupMeshes(a.objects()))
     {
         Node& n = nodeNamed(name, cmd);
         if (!n.type().isA("mesh") || n.type().isA("lattice"))
             throw CommandError(std::string(cmd) + ": " + name + " is not a mesh");
         out.push_back(n.id());
     }
-    if (out.empty())
-        for (NodeId id : g.selection())
-            if (g.node(id)->type().isA("mesh"))
-                out.push_back(id);
     if (out.empty())
         throw CommandError(std::string(cmd) + ": give or select a mesh");
     return out;

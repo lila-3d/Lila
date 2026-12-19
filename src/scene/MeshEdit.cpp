@@ -144,14 +144,13 @@ json editSelected(const char* label, ComponentMode kind, const EditFn& fn, bool 
                     targets[node] = components::convert(*cage, from, ids, kind);
     bool handled = false;
     if (targets.empty() && allowWhole)
-        for (NodeId id : g.selection())
-            if (Node* n = g.node(id); n && n->type().isA("mesh"))
-            {
-                if (handledWhole && handledWhole(*n))
-                    handled = true;
-                else
-                    targets[id] = {};
-            }
+        for (NodeId id : selectedMeshes(g))
+        {
+            if (handledWhole && handledWhole(*g.node(id)))
+                handled = true;
+            else
+                targets[id] = {};
+        }
     if (targets.empty() && handled)
         return nullptr;
     if (targets.empty())

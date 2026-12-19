@@ -3,6 +3,7 @@
 #include "core/Log.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
+#include "scene/MeshNodes.h"
 #include "scene/SceneData.h"
 #include "ui/Actions.h"
 #include "ui/ViewportToast.h"
@@ -461,9 +462,8 @@ void registerActions(QWidget* parent)
     auto selectedMeshes = [] {
         std::vector<std::string> out;
         scene::Graph& g = scene::Graph::current();
-        for (scene::NodeId id : g.selection())
-            if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
-                out.push_back(n->path());
+        for (scene::NodeId id : scene::selectedMeshes(g))
+            out.push_back(g.path(id));
         return out;
     };
     QPointer<QWidget> owner(parent);

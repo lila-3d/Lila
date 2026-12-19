@@ -4,6 +4,7 @@
 #include "geo/ColorSets.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
+#include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
 #include "ui/Actions.h"
 #include "ui/AdjustLastOp.h"
@@ -498,10 +499,8 @@ void VertexColorToolkit::showEvent(QShowEvent* e)
 std::string VertexColorToolkit::meshName() const
 {
     scene::Graph& g = scene::Graph::current();
-    for (scene::NodeId id : g.selection())
-        if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
-            return n->path();
-    return {};
+    const std::vector<scene::NodeId> meshes = scene::selectedMeshes(g);
+    return meshes.empty() ? std::string() : g.path(meshes.front());
 }
 
 void VertexColorToolkit::setOp(const std::string& op)
@@ -568,11 +567,7 @@ void VertexColorToolkit::refreshState()
 
     if (mAdjusting)
     {
-        std::vector<scene::NodeId> selected;
-        scene::Graph& sg = scene::Graph::current();
-        for (scene::NodeId id : sg.selection())
-            if (scene::Node* n = sg.node(id); n && n->type().isA("mesh"))
-                selected.push_back(id);
+        const std::vector<scene::NodeId> selected = scene::selectedMeshes(scene::Graph::current());
         if (selected != mAdjustSelection)
         {
             // The adjustment follows the selection, its settings kept.
@@ -591,13 +586,7 @@ void VertexColorToolkit::refreshState()
     std::vector<std::string> sets;
     std::string current;
     bool half = false;
-    scene::Node* meshNode = nullptr;
-    for (scene::NodeId id : g.selection())
-        if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
-        {
-            meshNode = n;
-            break;
-        }
+    scene::Node* meshNode = mesh.empty() ? nullptr : g.find(mesh);
     if (scene::Node* n = meshNode)
         if (const scene::MeshPtr* v = editableMesh(g, n->id()))
         {

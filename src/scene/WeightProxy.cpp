@@ -478,7 +478,8 @@ void registerCommands()
                 if (n && rig::isJoint(*n))
                     o.joints.push_back(n->id());
                 else
-                    meshes.push_back(meshArg(g, name, "createWeightProxy").id());
+                    for (const std::string& m : withGroupMeshes({name}))
+                        meshes.push_back(meshArg(g, m, "createWeightProxy").id());
             }
             if (a.has("joints"))
                 for (const json& j : a.flags["joints"])

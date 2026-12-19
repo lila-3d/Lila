@@ -1416,7 +1416,7 @@ void registerCommands()
             g.evaluate();
             NodeId plane = kNoNode;
             std::vector<NodeId> meshes;
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
                 Node* n = g.find(name);
                 if (!n)

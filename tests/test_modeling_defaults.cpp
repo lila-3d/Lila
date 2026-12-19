@@ -464,3 +464,56 @@ TEST_CASE("splitRings modifier selection can be edited, applied and cancelled")
     run("splitRingsCancelSelection", {{"args", {plane}}});
     CHECK(faces(plane) == 8);
 }
+
+TEST_CASE("a selected group stands for the meshes under it")
+{
+    run("newScene");
+    const std::string a = run("polyCube")[0], b = run("polyCube")[0], outside = run("polyCube")[0];
+    const std::string inner = run("group", {{"args", {b}}});
+    const std::string outer = run("group", {{"args", {a, inner}}});
+    auto path = [](const std::string& name) { return scene::Graph::current().find(name)->path(); };
+    run("selectMode", {{"args", {"object"}}});
+    run("select", {{"args", {outer}}});
+
+    SUBCASE("hard edges")
+    {
+        run("polySoftEdge", {{"angle", 180.0}});
+        CHECK(hardEdges(a) == 0);
+        CHECK(hardEdges(b) == 0);
+        const size_t untouched = hardEdges(outside);
+        run("polySoftEdge", {{"angle", 0.0}});
+        CHECK(hardEdges(a) == 12);
+        CHECK(hardEdges(b) == 12);
+        CHECK(hardEdges(outside) == untouched);
+        run("undo");
+        CHECK(hardEdges(b) == 0);
+    }
+    SUBCASE("triangulate")
+    {
+        run("polyTriangulate");
+        CHECK(faces(a) == 12);
+        CHECK(faces(b) == 12);
+        CHECK(faces(outside) == 6);
+    }
+    SUBCASE("modifiers and deformers")
+    {
+        CHECK(run("autoBevel").size() == 2);
+        CHECK(run("applyAllModifiers").is_null());
+        CHECK(run("deltaMush").size() == 2);
+    }
+    SUBCASE("a mesh picked along with its group counts once")
+    {
+        run("select", {{"args", {a, outer}}});
+        CHECK(scene::selectedMeshes(scene::Graph::current()).size() == 2);
+        CHECK(scene::withGroupMeshes({path(a), path(outer)}) == std::vector<std::string>{path(a), path(b)});
+    }
+    SUBCASE("instances under a group are edited once")
+    {
+        run("select", {{"args", {a}}});
+        run("instance");
+        run("select", {{"args", {outer}}});
+        const size_t before = faces(a);
+        CHECK(run("autoBevel").size() == 2);
+        CHECK(faces(a) > before);
+    }
+}

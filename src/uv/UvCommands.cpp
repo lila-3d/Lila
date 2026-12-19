@@ -101,7 +101,7 @@ void renumberUvSets(geo::Mesh& m, const std::vector<std::string>& order)
 }
 
 /** Meshes to work on: the component selection converted to kind, or whole selected meshes in object mode. */
-std::vector<NodeId> selectedMeshes(const Graph& g)
+std::vector<NodeId> uvTargetMeshes(const Graph& g)
 {
     if (includeChildren())
         return meshesUnder(g, g.selection());
@@ -132,7 +132,7 @@ std::map<NodeId, Ids> targets(ComponentMode kind, bool allowWhole)
                 into.erase(std::unique(into.begin(), into.end()), into.end());
             }
     if (out.empty() && allowWhole)
-        for (NodeId id : selectedMeshes(g))
+        for (NodeId id : uvTargetMeshes(g))
             if (cageOf(g, id))
                 out[scene::instancing::root(g, id)] = {};
     return out;
@@ -1245,7 +1245,7 @@ void setIncludeChildren(bool on)
 std::vector<NodeId> shownMeshes()
 {
     Graph& g = graph();
-    std::vector<NodeId> out = selectedMeshes(g);
+    std::vector<NodeId> out = uvTargetMeshes(g);
     ComponentMode mode = scene::components::mode();
     // Component selections outlive the object selection, so only the current kind counts, and only with no objects selected.
     if (out.empty() && mode != ComponentMode::Object)

@@ -108,9 +108,8 @@ json selectedStackMeshes()
 {
     json meshes = json::array();
     Graph& g = Graph::current();
-    for (NodeId id : g.selection())
-        if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
-            meshes.push_back(n->path());
+    for (NodeId id : scene::selectedMeshes(g))
+        meshes.push_back(g.path(id));
     return meshes;
 }
 
@@ -1669,11 +1668,7 @@ void fillAddModifierMenu(QMenu* menu, bool stackRow)
             a->setToolTip(QString::fromStdString(tip));
             a->setStatusTip(QString::fromStdString(doc));
             QObject::connect(a, &QAction::triggered, menu, [kind] {
-                Graph& g = Graph::current();
-                json meshes = json::array();
-                for (NodeId id : g.selection())
-                    if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
-                        meshes.push_back(n->path());
+                const json meshes = selectedStackMeshes();
                 if (meshes.empty())
                 {
                     log::error("Add Modifier: select a mesh");

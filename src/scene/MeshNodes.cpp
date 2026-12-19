@@ -17,6 +17,7 @@
 #include "math/MathCore.h"
 #include "scene/AttrBuilders.h"
 #include "scene/Graph.h"
+#include "scene/Instancing.h"
 #include "scene/LastOp.h"
 #include "scene/Materials.h"
 #include "scene/Modifiers.h"
@@ -611,6 +612,63 @@ json meshStats(Node& n); // ComponentQuery.cpp
 glm::dvec3 sceneUp()
 {
     return math::upAxis() == math::UpAxis::Z ? glm::dvec3(0.0, 0.0, 1.0) : glm::dvec3(0.0, 1.0, 0.0);
+}
+
+namespace
+{
+/**
+ * Adds the meshes under a group to out, skipping instances of the meshes in roots, which grows with them. False when
+ * the node is not a group holding meshes.
+ */
+bool addGroupMeshes(const Graph& g, const Node& n, std::unordered_set<NodeId>& roots, std::vector<NodeId>& out)
+{
+    if (n.type().isA("mesh") || n.type().isA("joint") || n.type().isA("curve"))
+        return false;
+    bool any = false;
+    for (NodeId d : g.descendants(n.id()))
+        if (const Node* m = g.node(d); m && m->type().isA("mesh") && !m->type().isA("lattice"))
+        {
+            any = true;
+            if (roots.insert(instancing::root(g, d)).second)
+                out.push_back(d);
+        }
+    return any;
+}
+} // namespace
+
+std::vector<NodeId> selectedMeshes(const Graph& g)
+{
+    std::vector<NodeId> out;
+    std::unordered_set<NodeId> roots;
+    for (NodeId id : g.selection())
+        if (const Node* n = g.node(id); n && n->type().isA("mesh"))
+            roots.insert(instancing::root(g, id));
+    for (NodeId id : g.selection())
+        if (const Node* n = g.node(id); n && n->type().isA("mesh"))
+            out.push_back(id);
+        else if (n)
+            addGroupMeshes(g, *n, roots, out);
+    return out;
+}
+
+std::vector<std::string> withGroupMeshes(const std::vector<std::string>& names)
+{
+    Graph& g = Graph::current();
+    std::vector<std::string> out;
+    std::unordered_set<NodeId> roots;
+    for (const std::string& name : names)
+        if (const Node* n = g.find(name); n && n->type().isA("mesh"))
+            roots.insert(instancing::root(g, n->id()));
+    for (const std::string& name : names)
+    {
+        const Node* n = g.find(name);
+        std::vector<NodeId> meshes;
+        if (!n || !addGroupMeshes(g, *n, roots, meshes))
+            out.push_back(name);
+        for (NodeId m : meshes)
+            out.push_back(g.path(m));
+    }
+    return out;
 }
 
 std::vector<std::string> meshObjects(const Args& a, const char* cmd)

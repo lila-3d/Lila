@@ -252,9 +252,8 @@ std::vector<Node*> targetMeshes(Graph& g, const Args& a)
         out.push_back(n);
     }
     if (a.positional.empty())
-        for (NodeId id : g.selection())
-            if (Node* n = g.node(id); n && n->type().isA("mesh"))
-                out.push_back(n);
+        for (NodeId id : selectedMeshes(g))
+            out.push_back(g.node(id));
     if (out.empty())
         throw CommandError("strap: select the meshes to strap");
     return out;
@@ -523,8 +522,8 @@ std::vector<StrapTarget> strapTargets(Graph& g)
             if (Node* n = g.node(id); n && n->type().isA("mesh") && !ids.empty() && shown(id))
                 if (const MeshPtr& m = n->as<MeshPtr>(MeshNode::kOutMesh))
                     out.push_back({id, isolation::facesOf(*m, mode, ids)});
-    for (NodeId id : g.selection())
-        if (Node* n = g.node(id); n && n->type().isA("mesh") && shown(id) && !has(id))
+    for (NodeId id : selectedMeshes(g))
+        if (shown(id) && !has(id))
             out.push_back({id, std::nullopt});
     // With nothing selected, straps already made are not things to strap.
     if (out.empty())

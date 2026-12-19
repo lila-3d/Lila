@@ -493,7 +493,7 @@ void registerCommands()
                 if (a.has(flag))
                     params[flag] = enumArg(a, flag, *names, "autoBevel");
             json out = json::array();
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
                 if (Node* n = g.find(name); n && n->type().isA("mesh"))
                     out.push_back(ops::execute("addModifier", {{"args", {name}}, {"kind", "autoBevel"}, {"params", params}}));
             if (out.empty())
@@ -665,7 +665,7 @@ void registerCommands()
             bool first = !a.get<bool>("add");
             size_t total = 0;
             bool any = false;
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
                 Node* n = g.find(name);
                 if (!n || !n->type().isA("mesh"))

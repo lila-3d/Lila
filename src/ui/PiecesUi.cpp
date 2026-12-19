@@ -5,6 +5,7 @@
 #include "scene/Graph.h"
 #include "scene/Modifiers.h"
 #include "scene/Pieces.h"
+#include "scene/MeshNodes.h"
 #include "ui/Actions.h"
 #include "ui/AttributeEditor.h"
 #include "ui/Controls.h"
@@ -276,9 +277,8 @@ QWidget* splitPlaneSection(NodeId plane)
         b->setToolTip(remove ? "Stop the selected meshes following this plane." : "Split the selected meshes with this plane.");
         QObject::connect(b, &QToolButton::clicked, w, [path, remove] {
             json names = json::array({path});
-            for (NodeId id : Graph::current().selection())
-                if (const scene::Node* n = Graph::current().node(id); n && n->type().isA("mesh"))
-                    names.push_back(n->path());
+            for (NodeId id : scene::selectedMeshes(Graph::current()))
+                names.push_back(Graph::current().path(id));
             runUi("assignSplitPlane", {{"args", names}, {"remove", remove}});
         });
         row->addWidget(b);

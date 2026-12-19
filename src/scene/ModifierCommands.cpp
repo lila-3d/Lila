@@ -453,7 +453,7 @@ void registerStackCommands()
                 throw CommandError("pasteModifiers: no mesh");
             Graph& g = graph();
             json created = json::array();
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
                 const NodeId mesh = meshNamed(name, "pasteModifiers").id();
                 if (a.get<bool>("replace"))
@@ -474,7 +474,7 @@ void registerStackCommands()
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             json changed = json::array();
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
                 const NodeId mesh = meshNamed(name, "showExportMesh").id();
                 for (NodeId id : shownUnlikeExport(g, mesh))
@@ -494,7 +494,7 @@ void registerStackCommands()
         .positionalDoc = "meshes",
         .run = [](const Args& a) -> json {
             Graph& g = graph();
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
                 NodeId mesh = meshNamed(name, "applyAllModifiers").id();
                 std::vector<NodeId> mods = stack(g, mesh);
@@ -516,7 +516,7 @@ void registerStackCommands()
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             json removed = json::array();
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
                 for (NodeId id : stack(g, meshNamed(name, "removeAllModifiers").id()))
                     removed.push_back(g.node(id)->path());
             if (!removed.empty())
@@ -531,7 +531,7 @@ void registerStackCommands()
         .positionalDoc = "objects",
         .run = [](const Args& a) -> json {
             Graph& g = graph();
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
                 if (Node* n = g.find(name); n && !n->type().isA("mesh"))
                 {

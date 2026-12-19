@@ -684,7 +684,8 @@ SculptPanel::SculptPanel(QWidget* parent) : QWidget(parent)
         if (auto s = sculpt::active(); s && scene::Graph::current().node(s->node))
             targets.push_back(scene::Graph::current().node(s->node)->path());
         else
-            targets = selectedMeshes();
+            for (scene::NodeId mesh : scene::selectedMeshes(scene::Graph::current()))
+                targets.push_back(scene::Graph::current().path(mesh));
         if (!targets.empty())
             runActionWithOptions("setSymmetry", {{"args", targets}, {"axis", kAxes[size_t(std::clamp(id, 0, 4))]}});
     });

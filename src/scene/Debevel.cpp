@@ -354,7 +354,7 @@ void registerCommands()
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             json out = json::array();
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
                 Node* picked = g.find(name);
                 if (!picked || !picked->type().isA("mesh"))
