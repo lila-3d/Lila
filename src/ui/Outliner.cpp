@@ -1912,6 +1912,9 @@ protected:
 
 OutlinerPanel::OutlinerPanel(QWidget* parent) : QWidget(parent)
 {
+    // Keys over any part of the panel (its filter row, the gap below the rows) are the outliner's, not the focused viewport's.
+    setProperty("hotkeyContext", "outliner");
+    setProperty("hotkeyHover", true);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     auto* split = new GripSplitter(Qt::Vertical, this);
