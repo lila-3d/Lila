@@ -294,7 +294,7 @@ enum class PaintOutcome : uint8_t
     NowhereToGo,
     /** The painted influence or the receiver would need a slot past maxInfluences. */
     InfluenceLimit,
-    /** The painted influence is locked. */
+    /** The receiver is locked. */
     Locked,
 };
 inline bool refused(PaintOutcome o) { return o > PaintOutcome::Unchanged; }

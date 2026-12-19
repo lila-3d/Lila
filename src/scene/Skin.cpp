@@ -715,8 +715,9 @@ std::vector<char> lockMask(const std::vector<Influence>& infs)
     std::vector<char> mask;
     for (const Influence& i : infs)
     {
+        // Gaps left by removed influences count as locked: nothing may move weight into them.
         if (i.index >= mask.size())
-            mask.resize(i.index + 1, 0);
+            mask.resize(i.index + 1, 1);
         mask[i.index] = i.locked;
     }
     return mask;
@@ -897,11 +898,25 @@ PaintOutcome paintPoint(WeightTable& t, size_t p, PaintMode mode, bool invert, f
     if (p >= t.points.size() || mode == PaintMode::Smooth)
         return PaintOutcome::Unchanged;
     auto isLocked = [&](uint32_t i) { return i < locked.size() && locked[i]; };
+    // The painted joint may be locked: a lock only stops other joints' painting from moving its weight.
     const uint32_t inf = o.influence;
-    if (isLocked(inf))
-        return PaintOutcome::Locked;
-    const bool hasReceiver = o.receiver >= 0 && uint32_t(o.receiver) != inf;
-    const auto receiver = uint32_t(std::max<int64_t>(0, o.receiver));
+    int64_t chosen = o.receiver >= 0 && uint32_t(o.receiver) != inf ? o.receiver : -1;
+    // With one unlocked joint besides the painted one on the whole skin, that joint is the receiver even where it has no weight yet.
+    if (chosen < 0)
+    {
+        int64_t only = -1;
+        int unlocked = 0;
+        for (uint32_t i = 0; i < locked.size(); ++i)
+            if (!locked[i] && i != inf)
+            {
+                only = i;
+                ++unlocked;
+            }
+        if (unlocked == 1)
+            chosen = only;
+    }
+    const bool hasReceiver = chosen >= 0;
+    const auto receiver = uint32_t(std::max<int64_t>(0, chosen));
     if (hasReceiver && isLocked(receiver))
         return PaintOutcome::Locked;
 
