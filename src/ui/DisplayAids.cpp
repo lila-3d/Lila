@@ -523,7 +523,7 @@ void draw(render::FrameState& s, OverlayPainter& p, const ViewInfo& view, int pa
                 edges(c.edges->hard, pal.hard);
             if (is(Aid::BorderEdges))
                 edges(c.edges->border, pal.border);
-            if (is(Aid::NonManifold))
+            if (is(Aid::NonManifold) && !m.lattice)
             {
                 edges(c.edges->nonManifold, pal.nonManifold);
                 for (Index pt : c.edges->nonManifoldPoints)

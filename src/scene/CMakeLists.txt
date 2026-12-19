@@ -26,6 +26,7 @@ lila_module(lila_scene Scene
     Constraint.cpp
     Pin.cpp Pin.h
     Deformers.cpp
+    Lattice.cpp Lattice.h
     ShapeDeformers.cpp ShapeDeformers.h
     SurfaceDeformers.cpp SurfaceDeformers.h
     TextureDeformers.cpp TextureDeformers.h

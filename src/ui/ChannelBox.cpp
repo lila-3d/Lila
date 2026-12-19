@@ -34,6 +34,7 @@
 #include "scene/MeshNodes.h"
 #include "scene/NodeBounds.h"
 #include "scene/Transform.h"
+#include "scene/Deformers.h"
 #include "scene/Modifiers.h"
 #include "scene/Morphs.h"
 #include "scene/Skin.h"
@@ -710,6 +711,8 @@ ChannelBox::ChannelBox(QWidget* parent) : QWidget(parent)
             select("Select", g.node(head.node));
             if (head.binding)
                 select("Select Mesh", g.node(scene::skin::meshOf(g, head.node)));
+            else if (!head.label.empty() && head.peers.empty())
+                select("Select Mesh", g.node(scene::modifiers::meshOf(g, head.node)));
             menu.exec(mTable->viewport()->mapToGlobal(pos));
             return;
         }
@@ -724,7 +727,7 @@ ChannelBox::ChannelBox(QWidget* parent) : QWidget(parent)
             if (item->column() != 0 || item->row() >= int(mRows.size()) || !isChannel(mRows[item->row()]))
                 continue;
             const Row& row = mRows[item->row()];
-            for (const std::string& name : row.node ? std::vector<std::string>{g.node(row.node)->path()} : allTargets())
+            for (const std::string& name : row.node ? ownPaths(row) : allTargets())
                 if (hasPlug(g, name + "." + row.attr))
                     plugs.push_back(name + "." + row.attr);
         }
@@ -1482,6 +1485,16 @@ void ChannelBox::jumpToSource(int row)
         }
 }
 
+std::vector<std::string> ChannelBox::ownPaths(const Row& r)
+{
+    Graph& g = Graph::current();
+    std::vector<std::string> out{g.node(r.node)->path()};
+    for (scene::NodeId id : r.peers)
+        if (const scene::Node* n = g.node(id))
+            out.push_back(n->path());
+    return out;
+}
+
 std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
 {
     std::vector<Row> rows;
@@ -1491,6 +1504,9 @@ std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
         for (int i = 0; i < int(attrs.size()); ++i)
         {
             const scene::AttrDef& a = attrs[i];
+            // An input's settings that do nothing as it is set stay out, as in the Attribute Editor.
+            if (owner != scene::kNoNode && !attributeEditor::showsAttr(*n, a.name))
+                continue;
             const bool space = i == scene::Transform::kSpace && scene::spaces::hasSpaces(g, n->id());
             if (!(a.flags & (scene::AttrKeyable | scene::AttrChannelBox)) || ((a.flags & scene::AttrHidden) && !space))
                 continue;
@@ -1528,6 +1544,20 @@ std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
         row.header = row.binding = true;
         row.label = !b.weighted ? "No weights" : mesh ? mesh->name() : std::string();
         rows.push_back(std::move(row));
+    }
+    for (const std::vector<scene::NodeId>& same : scene::deformers::controlledBy(g, lead))
+    {
+        const size_t first = rows.size();
+        Row head;
+        head.attr = g.node(same.front())->name();
+        head.node = same.front();
+        head.header = true;
+        const scene::Node* mesh = g.node(scene::modifiers::meshOf(g, same.front()));
+        head.label = same.size() > 1 ? std::to_string(same.size()) + " meshes" : mesh ? mesh->name() : std::string();
+        rows.push_back(std::move(head));
+        addChannels(g.node(same.front()), same.front());
+        for (size_t i = first; i < rows.size(); ++i)
+            rows[i].peers.assign(same.begin() + 1, same.end());
     }
     if (!n->type().isA("mesh"))
         return rows;
@@ -1649,7 +1679,7 @@ void ChannelBox::refresh()
     }
     bool sameLayout = rows.size() == mRows.size() &&
                       std::equal(rows.begin(), rows.end(), mRows.begin(), [](const Row& a, const Row& b) {
-                          return a.binding == b.binding && a.attr == b.attr && a.node == b.node && a.header == b.header && a.component == b.component && a.label == b.label &&
+                          return a.binding == b.binding && a.peers == b.peers && a.attr == b.attr && a.node == b.node && a.header == b.header && a.component == b.component && a.label == b.label &&
                                  a.element == b.element && a.point == b.point;
                       });
     // A scrub holds row indices, so it only ever sees values change.
@@ -1692,6 +1722,21 @@ void ChannelBox::refresh()
                     what->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
                     what->setForeground(themeColor("dimText"));
                     what->setToolTip(row.label == "No weights" ? bound + "\nNo point has weight on this object" : bound);
+                    continue;
+                }
+                if (!row.label.empty())
+                {
+                    QStringList meshes;
+                    for (const std::string& path : ownPaths(row))
+                        if (const scene::Node* d = findNode(path))
+                            if (const scene::Node* mesh = g.node(scene::modifiers::meshOf(g, d->id())))
+                                meshes << QString::fromStdString(mesh->path());
+                    QTableWidgetItem* what = mTable->item(r, 1);
+                    what->setFlags(Qt::ItemIsEnabled);
+                    what->setText(QString::fromStdString(row.label));
+                    what->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                    what->setForeground(themeColor("dimText"));
+                    what->setToolTip("Deforms " + meshes.join(", "));
                     continue;
                 }
                 mTable->setSpan(r, 0, 1, 2);
@@ -1891,7 +1936,7 @@ void ChannelBox::apply(const Row& row, const QString& text)
         return;
     }
     Graph& g = Graph::current();
-    std::vector<std::string> names = row.node ? std::vector<std::string>{g.node(row.node)->path()} : targets();
+    std::vector<std::string> names = row.node ? ownPaths(row) : targets();
     for (const std::string& name : names)
     {
         scene::Node* n = findNode(name);
@@ -2118,7 +2163,7 @@ void ChannelBox::beginScrub(QPoint pos)
     Graph& g = Graph::current();
     for (int r : s.rows)
         for (const std::string& name : mRows[r].point >= 0 ? std::vector<std::string>{}
-                                       : mRows[r].node     ? std::vector<std::string>{g.node(mRows[r].node)->path()}
+                                       : mRows[r].node     ? ownPaths(mRows[r])
                                                            : targets())
         {
             try
@@ -2289,7 +2334,7 @@ void ChannelBox::resetRows(const std::vector<int>& rows)
                 continue;
             const Row& row = mRows[r];
             bool any = false;
-            for (const std::string& name : row.node ? std::vector<std::string>{g.node(row.node)->path()} : targets())
+            for (const std::string& name : row.node ? ownPaths(row) : targets())
             {
                 try
                 {
@@ -2439,7 +2484,8 @@ void ChannelBox::pasteValues()
             // Input nodes are per object: paste onto the matching input shown here.
             for (const Row& row : mRows)
                 if (row.node && !row.header && row.attr == c.attr && g.node(row.node) && g.node(row.node)->type().name == c.inputType)
-                    set(g.node(row.node)->path() + "." + c.attr, c.value);
+                    for (const std::string& name : ownPaths(row))
+                        set(name + "." + c.attr, c.value);
         }
     else
         for (auto& [attr, value] : lines)
@@ -2456,11 +2502,9 @@ void ChannelBox::pasteValues()
                 continue;
             for (const Row& row : mRows)
                 if (row.node && !row.header && row.attr == attr && g.node(row.node))
-                {
-                    std::string plug = g.node(row.node)->path() + "." + attr;
-                    if (auto v = parsed(plug, value))
-                        set(plug, *v);
-                }
+                    for (const std::string& name : ownPaths(row))
+                        if (auto v = parsed(name + "." + attr, value))
+                            set(name + "." + attr, *v);
         }
     scheduleRefresh();
 }

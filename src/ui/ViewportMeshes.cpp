@@ -722,7 +722,7 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
         if (e.draws.empty() && !e.heightfield)
             continue;
         if (aids && !e.heightfield)
-            aids->push_back({e.shown, e.world, {}});
+            aids->push_back({e.shown, e.world, {}, e.node && e.node->type().isA("lattice")});
         uint32_t flags = 0;
         if (id == pickHover)
             flags = render::DrawPreselect;

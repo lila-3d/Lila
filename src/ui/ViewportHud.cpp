@@ -384,8 +384,8 @@ public:
         uint64_t edges = 0, points = 0;
         for (scene::Node* n : selectedMeshes(g))
         {
-            // Counting must never read a paged-out mesh back in.
-            if (scene::paging::pagedOut(*n, scene::MeshNode::kOutMesh))
+            // A lattice's inner walls share edges by design. Counting must never read a paged-out mesh back in.
+            if (n->type().isA("lattice") || scene::paging::pagedOut(*n, scene::MeshNode::kOutMesh))
                 continue;
             const scene::MeshPtr mesh = scene::modifiers::cage(g, n->id());
             if (!mesh)

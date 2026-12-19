@@ -2,6 +2,8 @@
 
 #include "ops/Command.h"
 #include "scene/Graph.h"
+#include "geo/Mesh.h"
+#include "scene/MeshNodes.h"
 #include "scene/Morphs.h"
 #include "scene/Skin.h"
 #include "ui/AttrView.h"
@@ -323,4 +325,38 @@ TEST_CASE("Channel Box: a joint lists the skinClusters it is bound to, and which
     CHECK(detail(used) == "body");
     CHECK(detail(spare) == "No weights");
     CHECK(detail(loose) == "none");
+}
+
+TEST_CASE("Channel Box: a deformer's handle and a lattice list the deformers they control")
+{
+    cbCmd("newScene");
+    cbCmd("polyCube", {{"name", "hat"}});
+    cbCmd("polyCube", {{"name", "head"}});
+    const json bend = cbCmd("nonlinear", {{"args", {"hat", "head"}}, {"type", "bend"}});
+    av::setLead(kNoNode);
+    ui::ChannelBox box;
+    box.resize(300, 900);
+    box.show();
+    auto* table = box.findChild<QTableWidget*>();
+    cbSettle();
+    Graph& g = Graph::current();
+    const int head = rowOf(table, QString::fromStdString(bend[1].get<std::string>()));
+    REQUIRE(head >= 0);
+    CHECK(table->item(head, 1)->text() == "2 meshes");
+    typeValue(table, "Angle", "25");
+    for (int i : {1, 2})
+    {
+        const Node* d = g.find(bend[size_t(i)].get<std::string>());
+        CHECK(d->as<double>(d->type().attrIndex("angle")) == doctest::Approx(25.0));
+    }
+
+    const json lat = cbCmd("lattice", {{"args", {"hat"}}});
+    cbSettle();
+    CHECK(table->item(rowOf(table, "Divisions X"), 1)->text() == "1");
+    typeValue(table, "Divisions X", "3");
+    CHECK(g.find(lat[0].get<std::string>())->as<MeshPtr>(MeshNode::kOutMesh)->numPoints() == 16);
+    const int ffd = rowOf(table, QString::fromStdString(lat[1].get<std::string>()));
+    REQUIRE(ffd >= 0);
+    CHECK(table->item(ffd, 1)->text() == "hat");
+    CHECK(rowOf(table, "Interpolation") > ffd);
 }

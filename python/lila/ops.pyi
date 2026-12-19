@@ -5690,7 +5690,7 @@ def lattice(*objects: Any, divisions: Sequence[float] | None = None, interpolati
 
     Args:
         objects: meshes.
-        divisions: Lattice points along x, y and z, each 2 to 32. Default [4, 4, 4].
+        divisions: Lattice cells along x, y and z, each 1 to 31. The lattice's divisionsX, Y and Z change them later. Default [1, 1, 1].
         interpolation: trilinear | bernstein | bspline. One of 'trilinear', 'bernstein', 'bspline'. Default 'bernstein'.
         name: Name for the lattice.
     """

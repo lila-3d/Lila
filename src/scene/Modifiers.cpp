@@ -17,6 +17,7 @@
 #include "scene/ExtrudeModifier.h"
 #include "scene/Graph.h"
 #include "scene/Instancing.h"
+#include "scene/Lattice.h"
 #include "scene/MeshNodes.h"
 #include "scene/Pieces.h"
 #include "scene/SplitRingsModifier.h"
@@ -454,6 +455,7 @@ PlugRef editPlug(Graph& g, NodeId mesh)
     for (NodeId id : stack(g, mesh))
         if (static_cast<ModifierNode*>(g.node(id))->editingInput())
             throw CommandError(g.node(id)->path() + " is editing its edges: apply or cancel that first");
+    lattice::settle(g, mesh);
     auto [base, src] = chainBase(g, mesh);
     if (!src)
         return base;
@@ -553,7 +555,7 @@ MeshPtr cage(Graph& g, NodeId mesh)
             return m->as<MeshPtr>(m->inAttr);
     auto [base, src] = chainBase(g, mesh);
     if (!src)
-        return std::get<MeshPtr>(g.value(base));
+        return std::get<MeshPtr>(g.value(g.node(base.node)->type().isA("lattice") ? PlugRef{base.node, MeshNode::kOutMesh, -1} : base));
     return std::get<MeshPtr>(g.value(*src));
 }
 
@@ -659,6 +661,7 @@ void insert(Graph& g, Node& mod, NodeId mesh, PlugRef into)
     }
     else
     {
+        lattice::settle(g, into.node);
         // The mesh's stored base moves into a source node so it stays editable under the stack.
         Node* source = g.createNode(*types::find("meshSource"), {}, kNoNode, true);
         g.setValue({source->id(), MeshSourceNode::kMesh, -1}, g.storedValue(into));
