@@ -63,6 +63,8 @@ struct EdgeRef
 };
 
 LILA_SCENE_API EdgeRef edgeRef(const Mesh& mesh, Index e);
+/** Moves a ref's remembered ends with a mesh whose points were transformed. */
+LILA_SCENE_API void transformRef(EdgeRef& ref, const glm::dmat4& m);
 
 enum class EdgeMatch : uint8_t
 {

@@ -366,6 +366,18 @@ void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo:
     splitRingsModifier::baseRemapped(g, mesh, remap, base);
 }
 
+void baseTransformed(Graph& g, NodeId mesh, const glm::dmat4& m)
+{
+    for (NodeId id : stack(g, mesh))
+    {
+        Node& mod = *g.node(id);
+        autoBevel::baseTransformed(g, mod, m);
+        extrudeModifier::baseTransformed(g, mod, m);
+        splitRingsModifier::baseTransformed(g, mod, m);
+        debevel::baseTransformed(g, mod, m);
+    }
+}
+
 std::vector<NodeId> stack(Graph& g, NodeId mesh)
 {
     std::vector<NodeId> out;

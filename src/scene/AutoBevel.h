@@ -62,6 +62,9 @@ LILA_SCENE_API bool editing(const Node& modifier);
  */
 LILA_SCENE_API void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base);
 
+/** The mesh's points were transformed: a modifier's overrides move with their edges. Records undo. */
+LILA_SCENE_API void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m);
+
 LILA_SCENE_API void registerTypes();
 LILA_SCENE_API void registerCommands();
 } // namespace autoBevel

@@ -3,6 +3,7 @@
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "geo/Mesh.h"
+#include "geo/Ops.h"
 #include "scene/Components.h"
 #include "scene/DisplayLayers.h"
 #include "scene/Graph.h"
@@ -17,6 +18,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <functional>
 #include <unordered_map>
 #include <unordered_set>
@@ -125,6 +127,32 @@ void appendDescendants(Graph& g, NodeId id, std::vector<NodeId>& out)
 }
 } // namespace
 
+namespace
+{
+/** Transforms the base mesh the members share, along with what each one's own modifiers picked on it. */
+void bakeSharedMesh(Graph& g, const std::vector<NodeId>& members, const glm::dmat4& bake)
+{
+    const PlugRef base = modifiers::editPlug(g, members.front());
+    const PlugValue stored = g.storedValue(base);
+    const MeshPtr* m = std::get_if<MeshPtr>(&stored);
+    if (!m || !*m)
+        return;
+    geo::Mesh copy = **m;
+    geo::transformMesh(copy, bake);
+    g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(copy))));
+    for (NodeId id : members)
+        modifiers::baseTransformed(g, id, bake);
+}
+
+bool sameMatrix(const glm::dmat4& a, const glm::dmat4& b)
+{
+    for (int c = 0; c < 4; ++c)
+        if (glm::length(a[c] - b[c]) > 1e-9 * std::max(1.0, glm::length(a[c])))
+            return false;
+    return true;
+}
+} // namespace
+
 void xformops::bakeIntoGeometry(Graph& g, NodeId id, const glm::dmat4& bake)
 {
     LILA_ZONE();
@@ -135,23 +163,34 @@ void xformops::bakeIntoGeometry(Graph& g, NodeId id, const glm::dmat4& bake)
         // The points are shared with other objects that keep their own transforms, so this one stops sharing.
         if (instancing::makeUnique(g, id))
             log::warn("{} shared its mesh, so it was given a copy of its own", n->path());
-        PlugRef base = modifiers::editPlug(g, id);
-        if (MeshPtr m = std::get<MeshPtr>(g.storedValue(base)))
-        {
-            geo::Mesh copy = *m;
-            for (geo::Index p = 0; p < copy.pointCapacity(); ++p)
-                if (copy.pointValid(p))
-                    copy.setPosition(p, glm::dvec3(bake * glm::dvec4(copy.position(p), 1.0)));
-            // A mirroring bake turns faces inside out; flip them back.
-            if (glm::determinant(glm::dmat3(bake)) < 0.0)
-                for (geo::Index f = 0; f < copy.faceCapacity(); ++f)
-                    if (copy.faceValid(f))
-                        copy.flipFace(f);
-            g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(copy))));
-        }
+        bakeSharedMesh(g, {id}, bake);
     }
     else if (const components::PointProvider* pp = components::pointProvider(*n); pp && pp->bake)
         pp->bake(g, id, bake);
+}
+
+void xformops::bakeIntoGeometry(Graph& g, const std::vector<std::pair<NodeId, glm::dmat4>>& bakes)
+{
+    const std::unordered_map<NodeId, glm::dmat4> byNode(bakes.begin(), bakes.end());
+    std::unordered_set<NodeId> done;
+    for (const auto& [id, bake] : bakes)
+    {
+        if (done.contains(id) || sameMatrix(bake, glm::dmat4(1.0)))
+            continue;
+        const std::vector<NodeId> members = instancing::members(g, id);
+        const bool together = members.size() > 1 && std::ranges::all_of(members, [&](NodeId m) {
+            const auto it = byNode.find(m);
+            return it != byNode.end() && !done.contains(m) && sameMatrix(it->second, bake);
+        });
+        if (!together)
+        {
+            bakeIntoGeometry(g, id, bake);
+            done.insert(id);
+            continue;
+        }
+        bakeSharedMesh(g, members, bake);
+        done.insert(members.begin(), members.end());
+    }
 }
 
 void registerObjectCommands()
@@ -185,7 +224,8 @@ void registerObjectCommands()
         .doc = "Bake translate/rotate/scale into mesh or curve points, leaving identity values. World positions don't change. "
                "With hierarchy (the default, like Maya) everything parented under the objects is frozen too. Without it the "
                "children's transforms absorb what their parent gives up. Joints keep their translate and take their rotation "
-               "into jointOrient, or with jointOrient line up with the world.",
+               "into jointOrient, or with jointOrient line up with the world. Instances stay instances when all of them are frozen "
+               "and bake alike (the same rotation and scale, with translate off); otherwise each gets a mesh of its own.",
         .positionalDoc = "objects",
         .flags = {{"translate", "", T::Bool, true, "Freeze translation."},
                   {"rotate", "", T::Bool, true, "Freeze rotation."},
@@ -202,6 +242,8 @@ void registerObjectCommands()
             if (a.get<bool>("hierarchy", true))
                 for (size_t i = 0, roots = ids.size(); i < roots; ++i)
                     appendDescendants(g, ids[i], ids);
+            // Instances bake together at the end, once every one's matrix is known.
+            std::vector<std::pair<NodeId, glm::dmat4>> sharedBakes;
             for (NodeId id : ids)
             {
                 g.evaluate();
@@ -236,7 +278,11 @@ void registerObjectCommands()
                     g.setValue({id, attr, -1}, glm::dvec3(0.0));
                 g.evaluate();
                 glm::dmat4 after = n->as<glm::dmat4>(Transform::kMatrix);
-                xformops::bakeIntoGeometry(g, id, glm::inverse(after) * before);
+                const glm::dmat4 bake = glm::inverse(after) * before;
+                if (instancing::kind(g, id) != instancing::Kind::None)
+                    sharedBakes.push_back({id, bake});
+                else
+                    xformops::bakeIntoGeometry(g, id, bake);
                 // The pivot stays where it was in the world, like Maya, and so do axes the user oriented.
                 xformops::setWorldPivot(g, id, pivot);
                 if (customAxes)
@@ -245,6 +291,7 @@ void registerObjectCommands()
                 for (auto& [c, world] : children)
                     keepWorld(g, c, world);
             }
+            xformops::bakeIntoGeometry(g, sharedBakes);
             return nullptr;
         },
         .adjustable = true,

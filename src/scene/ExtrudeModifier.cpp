@@ -428,6 +428,26 @@ void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo:
         g.setValue({mod.id(), ExtrudeModifierNode::kComponents, -1}, next);
 }
 
+DataPtr transformComponents(const ExtrudeComponents* c, const glm::dmat4& m)
+{
+    if (!c)
+        return nullptr;
+    auto next = std::make_shared<ExtrudeComponents>(*c);
+    for (ExtrudeComponents::FaceRef& r : next->faces)
+        r.centre = glm::dvec3(m * glm::dvec4(r.centre, 1.0));
+    for (geo::EdgeRef& r : next->edgeRefs)
+        geo::transformRef(r, m);
+    return next;
+}
+
+void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m)
+{
+    if (!isExtrude(modifier))
+        return;
+    if (DataPtr next = transformComponents(dynamic_cast<const ExtrudeComponents*>(modifier.as<DataPtr>(ExtrudeModifierNode::kComponents).get()), m))
+        g.setValue({modifier.id(), ExtrudeModifierNode::kComponents, -1}, next);
+}
+
 DataPtr remapComponents(const ExtrudeComponents* c, const geo::MeshRemap& remap, const geo::Mesh& base)
 {
     // Ids taken on some other topology were already matched by position; the remap can't say where they went.

@@ -298,6 +298,12 @@ struct EdgeMatcher::Grids
     int64_t cellOf(double v, double cell) const { return int64_t(std::floor(v / cell)); }
 };
 
+void transformRef(EdgeRef& ref, const glm::dmat4& m)
+{
+    ref.a = glm::dvec3(m * glm::dvec4(ref.a, 1.0));
+    ref.b = glm::dvec3(m * glm::dvec4(ref.b, 1.0));
+}
+
 EdgeMatcher::EdgeMatcher(const Mesh& mesh) : mMesh(mesh)
 {
     const Bounds b = mesh.bounds();

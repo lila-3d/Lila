@@ -404,6 +404,20 @@ void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo:
     g.setValue({mod.id(), kOverrides, -1}, DataPtr(next));
 }
 
+void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m)
+{
+    if (!isAutoBevel(modifier))
+        return;
+    auto* o = dynamic_cast<const BevelOverrides*>(modifier.as<DataPtr>(kOverrides).get());
+    if (!o || (o->add.empty() && o->remove.empty()))
+        return;
+    auto next = std::make_shared<BevelOverrides>(*o);
+    for (auto* refs : {&next->add, &next->remove})
+        for (geo::EdgeRef& r : *refs)
+            geo::transformRef(r, m);
+    g.setValue({modifier.id(), kOverrides, -1}, DataPtr(next));
+}
+
 void registerTypes()
 {
     if (types::find("autoBevelModifier"))

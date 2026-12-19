@@ -45,6 +45,9 @@ LILA_SCENE_API bool editing(const Node& modifier);
 /** The modifier's last result, null before it evaluated. Evaluates the graph. */
 LILA_SCENE_API std::shared_ptr<const DebevelState> state(Graph& g, NodeId modifier);
 
+/** The mesh's points were transformed: a modifier's overrides move with their faces. Records undo. */
+LILA_SCENE_API void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m);
+
 LILA_SCENE_API void registerTypes();
 LILA_SCENE_API void registerCommands();
 } // namespace debevel

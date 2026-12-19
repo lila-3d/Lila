@@ -86,6 +86,10 @@ LILA_SCENE_API DataPtr remapComponents(const ExtrudeComponents* c, const geo::Me
 
 /** A direct edit compacted the base mesh: the components of an extrudeModifier first in the stack follow to the new ids. */
 LILA_SCENE_API void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base);
+/** Stored components moved with a mesh whose points were transformed; null when there are none. */
+LILA_SCENE_API DataPtr transformComponents(const ExtrudeComponents* c, const glm::dmat4& m);
+/** The mesh's points were transformed: an extrudeModifier's components move with them. Records undo. */
+LILA_SCENE_API void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m);
 
 LILA_SCENE_API void registerTypes();
 } // namespace extrudeModifier

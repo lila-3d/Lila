@@ -195,6 +195,14 @@ void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo:
         g.setValue({mod.id(), splitRingsImpl::kComponents, -1}, next);
 }
 
+void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m)
+{
+    if (!isSplitRings(modifier))
+        return;
+    if (DataPtr next = extrudeModifier::transformComponents(dynamic_cast<const ExtrudeComponents*>(modifier.as<DataPtr>(splitRingsImpl::kComponents).get()), m))
+        g.setValue({modifier.id(), splitRingsImpl::kComponents, -1}, next);
+}
+
 void registerTypes()
 {
     if (types::find("splitRingsModifier"))

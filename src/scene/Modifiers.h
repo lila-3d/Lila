@@ -127,6 +127,9 @@ LILA_SCENE_API void setCreateHook(const std::string& type, std::function<void(Gr
 /** A direct edit compacted the base mesh: modifiers holding component ids on it follow them. Records undo with the edit. */
 LILA_SCENE_API void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base);
 
+/** The base mesh's points were transformed: modifiers that remember components by position follow them. Records undo with the edit. */
+LILA_SCENE_API void baseTransformed(Graph& g, NodeId mesh, const glm::dmat4& m);
+
 /** Whether a modifier is applied on export (its exportEnabled attr; true when the type has none). */
 LILA_SCENE_API bool exportEnabled(const Node& modifier);
 

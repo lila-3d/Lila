@@ -13,6 +13,7 @@
 #include "scene/MeshNodes.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace lila::scene
 {
@@ -290,6 +291,24 @@ std::shared_ptr<const DebevelState> state(Graph& g, NodeId modifier)
         return nullptr;
     g.evaluate();
     return std::dynamic_pointer_cast<const DebevelState>(n->as<DataPtr>(kState));
+}
+
+void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m)
+{
+    if (!isDebevel(modifier))
+        return;
+    auto* o = dynamic_cast<const DebevelOverrides*>(modifier.as<DataPtr>(kOverrides).get());
+    if (!o || (o->add.empty() && o->remove.empty()))
+        return;
+    auto next = std::make_shared<DebevelOverrides>(*o);
+    const double scale = std::cbrt(std::abs(glm::determinant(glm::dmat3(m))));
+    for (auto* refs : {&next->add, &next->remove})
+        for (geo::FaceRef& r : *refs)
+        {
+            r.centroid = glm::dvec3(m * glm::dvec4(r.centroid, 1.0));
+            r.radius *= scale;
+        }
+    g.setValue({modifier.id(), kOverrides, -1}, DataPtr(next));
 }
 
 void registerTypes()
