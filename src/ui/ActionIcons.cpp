@@ -1110,12 +1110,12 @@ std::string iconFor(const std::string& id)
         return a->icon;
     if (auto it = defaultIcons().find(id); it != defaultIcons().end())
         return std::string(it->second);
+    if (id.starts_with("modifier.") && scene::types::find(id.substr(9) + "Modifier"))
+        return modifierIconName(id.substr(9)).toStdString();
     for (const panels::Panel* p : panels::registry().allInOrder())
         if (!p->icon.empty() && (p->toggleAction.empty() ? "window." + p->id : p->toggleAction) == id)
             return p->icon;
     for (const iconBars::Item* item : iconBars::registry().allInOrder())
-    if (id.starts_with("modifier.") && scene::types::find(id.substr(9) + "Modifier"))
-        return modifierIconName(id.substr(9)).toStdString();
         if (item->action == id && !item->icon.empty())
             return item->icon;
     return {};
