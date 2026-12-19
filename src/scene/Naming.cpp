@@ -141,7 +141,7 @@ std::string applyCase(std::string_view name, CaseStyle style, const Underscores&
             c = style == CaseStyle::UpperSnake ? upperChar(c) : lowerChar(c);
         if (style == CaseStyle::Pascal || (style == CaseStyle::Camel && i > 0))
             w[0] = upperChar(w[0]);
-        if ((style == CaseStyle::Snake || style == CaseStyle::UpperSnake) && i > 0 && !isDigit(w[0]))
+        if ((style == CaseStyle::Snake || style == CaseStyle::UpperSnake) && i > 0)
             out += '_';
         out += w;
     }
@@ -275,6 +275,9 @@ std::string NamingPolicy::conform(const NodeType& type, std::string_view name) c
     while (digits > 0 && isDigit(shortName[digits - 1]))
         --digits;
     std::string body = applyCase(shortName.substr(0, digits), style, underscoresFor(type));
+    // spine_01: snake_case separates the number as typed.
+    if ((style == CaseStyle::Snake || style == CaseStyle::UpperSnake) && digits > 0 && digits < shortName.size() && shortName[digits - 1] == '_')
+        body += '_';
     return ns + prefix + body + std::string(shortName.substr(digits));
 }
 } // namespace lila::scene
