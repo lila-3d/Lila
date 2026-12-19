@@ -541,7 +541,8 @@ void VertexColorToolkit::refreshState()
     {
         const std::string id = b->property("lilaAction").toString().toStdString();
         QString tip = QString::fromStdString(actions::tooltip(id));
-        if (optionBox::available(id))
+        // An option box registered after the panel was built gets its corner here.
+        if (optionBox::available(id) && optionBox::withOptionBox(b, id, nullptr) && b->property("lilaOptionBox").toBool())
             tip += "\nClick corner, right-click or Shift+click for options";
         b->setToolTip(tip);
         if (const Action* a = actions::find(id); a && a->checked && b->isCheckable())
