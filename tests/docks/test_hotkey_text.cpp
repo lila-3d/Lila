@@ -371,3 +371,48 @@ TEST_CASE("the cheat sheet peeks only while F1 is held; a tap, the menu or a scr
     w->releaseKeyboard();
     qApp->removeEventFilter(&Hotkeys::get());
 }
+
+TEST_CASE("a key landing just before Ctrl still runs its Ctrl shortcut, not its own tap")
+{
+    std::vector<std::string> ran;
+    for (const char* id : {"test.down", "test.up", "test.bevel", "test.tool", "test.extrude"})
+        actions::add({.id = id, .label = id, .category = "Test", .run = [&ran, id] { ran.push_back(id); }, .doc = "Test stand-in."});
+    const nlohmann::json keys = {{"B", {{"press", "test.down"}, {"release", "test.up"}}}, {"Ctrl+B", "test.bevel"},
+                                 {"E", {{"press", "test.tool"}, {"LMB", "test.down"}}}, {"Ctrl+E", "test.extrude"}};
+    lila::PrefStore::get().setDefaults("hotkeys", "test-rollover", {{"contexts", {{"global", keys}}}});
+    QWidget w;
+    w.show();
+    w.grabKeyboard();
+    Hotkeys::get().install();
+    auto send = [&w](QEvent::Type type, Qt::Key key, Qt::KeyboardModifiers mods, quint32 scan) {
+        QKeyEvent e(type, key, mods, scan, 0, 0);
+        QApplication::sendEvent(&w, &e);
+    };
+    auto roll = [&](Qt::Key key, quint32 scan, int gapMs) {
+        ran.clear();
+        send(QEvent::KeyPress, key, Qt::NoModifier, scan);
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < gapMs)
+            QApplication::processEvents(QEventLoop::AllEvents, 5);
+        send(QEvent::KeyPress, Qt::Key_Control, Qt::ControlModifier, 0x1D);
+        send(QEvent::KeyRelease, key, Qt::ControlModifier, scan);
+        send(QEvent::KeyRelease, Qt::Key_Control, Qt::NoModifier, 0x1D);
+        return ran;
+    };
+    using Ran = std::vector<std::string>;
+    CHECK(roll(Qt::Key_B, 0x30, 0) == Ran{"test.down", "test.up", "test.bevel"});
+    CHECK(roll(Qt::Key_E, 0x12, 0) == Ran{"test.extrude"});
+    // Held on purpose, the key keeps its own meaning when Ctrl joins it.
+    CHECK(roll(Qt::Key_B, 0x30, 300) == Ran{"test.down", "test.up"});
+    CHECK(roll(Qt::Key_E, 0x12, 300) == Ran{"test.tool"});
+
+    ran.clear();
+    send(QEvent::KeyPress, Qt::Key_Control, Qt::ControlModifier, 0x1D);
+    pressAndRelease(&w, Qt::Key_B, Qt::ControlModifier, 0x30);
+    CHECK(ran == Ran{"test.bevel"});
+
+    w.releaseKeyboard();
+    qApp->removeEventFilter(&Hotkeys::get());
+    lila::PrefStore::get().removeDefaults("hotkeys", "test-rollover");
+}

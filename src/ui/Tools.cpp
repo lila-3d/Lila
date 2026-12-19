@@ -26,6 +26,7 @@ namespace
 Tool gTool = Tool::Select;
 bool gPivotEdit = false;
 bool gPivotKeyWasOn = false;
+bool gPivotTapForgotten = false;
 std::chrono::steady_clock::time_point gPivotKeyDown;
 constexpr std::chrono::milliseconds kPivotTapTime{250};
 std::chrono::steady_clock::time_point gRotateKeyDown;
@@ -174,6 +175,15 @@ static bool gSoftKeyUsed = false;
 bool softSelectAdjusting() { return gSoftAdjust; }
 void markSoftSelectAdjusted() { gSoftKeyUsed = true; }
 
+void forgetKeyTap()
+{
+    gSoftKeyUsed = true;
+    gCloneKeyUsed = true;
+    gPivotKeyDown = {};
+    gPivotTapForgotten = true;
+    gRotateKeyDown = {};
+}
+
 bool brushRadiusDrag(const QMouseEvent* e, bool armed)
 {
     if (!(armed || gSoftAdjust) || (e->button() != Qt::LeftButton && e->button() != Qt::MiddleButton))
@@ -208,13 +218,14 @@ void registerActions()
 
     actions::add({.id = "tool.pivotEditOn", .label = "Edit Pivot (tap or hold)", .category = "Tools", .run = [] {
                       gPivotKeyWasOn = gPivotEdit;
+                      gPivotTapForgotten = false;
                       gPivotKeyDown = std::chrono::steady_clock::now();
                       setPivotEdit(true);
                   },
                   .doc = "Press half of the pivot key: a tap toggles pivot editing, holding edits the pivot until release."});
     actions::add({.id = "tool.pivotEditOff", .label = "End Pivot Edit", .category = "Tools", .run = [] {
                       const bool tap = std::chrono::steady_clock::now() - gPivotKeyDown < kPivotTapTime;
-                      setPivotEdit(tap && !gPivotKeyWasOn);
+                      setPivotEdit(gPivotTapForgotten ? gPivotKeyWasOn : tap && !gPivotKeyWasOn);
                   },
                   .doc = "Release half of the pivot key. After a hold it returns the manipulator to moving the object. After a tap it leaves pivot editing toggled."});
     actions::add({.id = "tool.cloneDragOn", .label = "Clone Drag (hold)", .category = "Tools", .run = [] { setCloneDrag(true); },
