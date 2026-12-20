@@ -55,6 +55,11 @@ public:
     void scheduleRestyle();
     /** Shows only the rows the filter matches, with their ancestors dimmed and opened so the hierarchy reads. */
     void setFilter(outliner::Filter filter);
+    /**
+     * Selects every object the filter matches, without the ancestors kept around them. While a view isolates, only the
+     * objects it shows. Shift adds them to the selection and Ctrl toggles them.
+     */
+    void selectMatches(Qt::KeyboardModifiers mods = Qt::NoModifier);
 
 protected:
     void resizeEvent(QResizeEvent* e) override;

@@ -13,10 +13,7 @@
 
 namespace lila::ui::outliner
 {
-/**
- * ASCII case-insensitive glob over the whole text: `*` any run, `?` one character, `[abc]` `[a-z]` a class and
- * `[!a-z]` or `[^a-z]` its complement. An unclosed `[` is a literal.
- */
+/** textMatch::glob. */
 LILA_UI_API bool globMatch(std::string_view pattern, std::string_view text);
 
 /** pattern's characters appear in text in order (case-insensitive); higher for tighter runs and word starts. 0 when not. */

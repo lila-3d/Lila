@@ -4,6 +4,7 @@
 
 #include "ops/Command.h"
 #include "core/MainQueue.h"
+#include "scene/Isolation.h"
 #include "scene/Node.h"
 #include "scene/SceneCommands.h"
 #include "ui/Actions.h"
@@ -13,8 +14,11 @@
 #include "scene/ObjectDisplay.h"
 #include "ui/Theme.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QDragEnterEvent>
+#include <QKeyEvent>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -436,4 +440,57 @@ TEST_CASE("outliner: dropping rows one by one on a group in a second outliner le
         CHECK(top(from, "row10") == fromTop);
         CHECK(top(to, "grp") == toTop);
     }
+}
+
+TEST_CASE("outliner filter: Enter selects the matches, Shift adds, Ctrl toggles")
+{
+    run("newScene");
+    run("group", {{"empty", true}, {"name", "Roof"}});
+    for (const char* n : {"UCX_A", "UCX_B", "Wall"})
+        run("spaceLocator", {{"name", n}});
+    run("parent", {{"args", {"UCX_A", "UCX_B", "Roof"}}});
+    run("select", {{"args", {"Wall"}}});
+
+    ui::OutlinerPanel panel;
+    panel.resize(300, 400);
+    panel.show();
+    pump();
+    auto* edit = panel.findChild<QLineEdit*>("outlinerFilter");
+    REQUIRE(edit);
+    auto enter = [&](Qt::KeyboardModifiers mods) {
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, mods);
+        QApplication::sendEvent(edit, &press);
+        pump();
+    };
+    auto selected = [] { return run("ls", {{"selection", true}}); };
+
+    enter(Qt::NoModifier);
+    CHECK(selected() == json::array({"Wall"}));
+
+    // Straight after typing, before the filter's debounce has run.
+    edit->setText("UCX_*");
+    enter(Qt::ShiftModifier);
+    CHECK(selected() == json::array({"Wall", "UCX_A", "UCX_B"}));
+    enter(Qt::ControlModifier);
+    CHECK(selected() == json::array({"Wall"}));
+    enter(Qt::NoModifier);
+    CHECK(selected() == json::array({"UCX_A", "UCX_B"}));
+
+    edit->setText("nothing*");
+    enter(Qt::NoModifier);
+    CHECK(selected().size() == 2);
+
+    // An isolated view selects only what it shows.
+    edit->setText("UCX_*");
+    scene::isolation::Set shown;
+    shown.nodes.insert(scene::Graph::current().find("UCX_B")->id());
+    scene::isolation::setActiveProvider([&shown] { return &shown; });
+    enter(Qt::NoModifier);
+    scene::isolation::setActiveProvider(nullptr);
+    CHECK(selected() == json::array({"UCX_B"}));
+
+    auto* item = panel.findChild<QAction*>("outlinerSelectMatches");
+    REQUIRE(item);
+    item->trigger();
+    CHECK(selected() == json::array({"UCX_A", "UCX_B"}));
 }

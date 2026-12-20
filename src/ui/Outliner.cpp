@@ -418,6 +418,10 @@ void registerOutlinerActions()
     actions::add({"outliner.note", "Note...", "Outliner", editNote, nullptr,
                   "Sets the note shown beside the selected objects' names in the outliner. Clear it to remove the note.",
                   "note(text=\"weapon\")"});
+    actions::add({"outliner.selectMatches", "Select Matches", "Outliner", [] {
+                      if (Outliner* o = activeOutliner())
+                          o->selectMatches();
+                  }, nullptr, "Selects every object the outliner's filter matches (Enter in the filter)."});
     actions::add({"outliner.expandAll", "Expand All", "Outliner", onOutliner(&Outliner::expandEverything), nullptr,
                   "Opens every row of the outliner."});
     actions::add({"outliner.collapseAll", "Collapse All", "Outliner", onOutliner(&Outliner::collapseEverything), nullptr,
@@ -1337,6 +1341,29 @@ void Outliner::setFilter(outliner::Filter filter)
     rebuild();
 }
 
+void Outliner::selectMatches(Qt::KeyboardModifiers mods)
+{
+    if (mFilter.empty() || !mFilter.valid())
+        return;
+    const scene::Graph& g = scene::Graph::current();
+    const std::set<scene::NodeId> matched = outliner::filterRows(g, mFilter).matched;
+    if (matched.empty())
+        return;
+    const scene::isolation::Set* iso = scene::isolation::active();
+    std::vector<scene::NodeId> ids;
+    for (scene::NodeId id : outliner::hierarchyNodes(g))
+        if (matched.contains(id) && (!iso || iso->shows(id)))
+            ids.push_back(id);
+    if (ids.empty())
+        return log::warn("Select Matches: none of the matches are in the isolated view");
+    json call = {{"args", namesOf(ids)}};
+    if (mods & Qt::ControlModifier)
+        call["toggle"] = true;
+    else if (mods & Qt::ShiftModifier)
+        call["add"] = true;
+    runUi("select", call);
+}
+
 void Outliner::applyFilter()
 {
     LILA_ZONE();
@@ -1700,8 +1727,16 @@ protected:
     {
         if (e->key() == Qt::Key_Escape && !text().isEmpty())
             return clear();
+        if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && onEnter)
+        {
+            e->accept();
+            return onEnter(e->modifiers());
+        }
         QLineEdit::keyPressEvent(e);
     }
+
+public:
+    std::function<void(Qt::KeyboardModifiers)> onEnter;
 };
 
 const char* kFilterSyntax = "Filter the outliner by name. Matches keep their parents, dimmed.\n"
@@ -1710,7 +1745,8 @@ const char* kFilterSyntax = "Filter the outliner by name. Matches keep their par
                             "  !*Shape   leaves out what matches\n"
                             "  type:mesh   that type or one derived from it\n"
                             "  |rig|*   a term with | matches the full path\n"
-                            "Case is ignored. Esc clears.";
+                            "Case is ignored. Esc clears.\n\n"
+                            "Enter selects the matches, Shift+Enter adds them, Ctrl+Enter toggles them.";
 
 std::optional<bool> outlinerActionState(const std::string& id)
 {
@@ -1819,6 +1855,8 @@ QWidget* filteredOutliner(QWidget* parent, bool primary, QWidget* trailing = nul
     regex->setCheckable(true);
     regex->setToolTip("Each space separated term is a regex searched in the name (in the full path when it holds \\|). "
                       "! and type: still apply.");
+    QAction* selectMatches = options->menu()->addAction("Select Matches\tEnter");
+    selectMatches->setObjectName("outlinerSelectMatches");
     options->menu()->addSeparator();
     QMenu* listMenu = options->menu();
     QList<QAction*> fixed = listMenu->actions();
@@ -1871,6 +1909,24 @@ QWidget* filteredOutliner(QWidget* parent, bool primary, QWidget* trailing = nul
     QObject::connect(debounce, &QTimer::timeout, pane, apply);
     QObject::connect(edit, &QLineEdit::textChanged, debounce, qOverload<>(&QTimer::start));
     QObject::connect(regex, &QAction::toggled, pane, apply);
+    auto select = [debounce, apply, tree](Qt::KeyboardModifiers mods) {
+        // Enter can beat the debounce, so the tree may still hold the filter from before the last keys.
+        if (debounce->isActive())
+        {
+            debounce->stop();
+            apply();
+        }
+        tree->selectMatches(mods);
+    };
+    edit->onEnter = [select, tree](Qt::KeyboardModifiers mods) {
+        select(mods);
+        // Hotkeys act on the new selection instead of typing in the field.
+        if (!(mods & (Qt::ShiftModifier | Qt::ControlModifier)))
+            tree->setFocus();
+    };
+    QObject::connect(selectMatches, &QAction::triggered, pane, [select] { select(Qt::NoModifier); });
+    QObject::connect(listMenu, &QMenu::aboutToShow, pane,
+                     [edit, selectMatches] { selectMatches->setEnabled(!edit->text().trimmed().isEmpty()); });
     return pane;
 }
 } // namespace

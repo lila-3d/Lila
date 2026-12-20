@@ -3,6 +3,7 @@
 #include "ops/Command.h"
 #include "core/Events.h"
 #include "core/PrefStore.h"
+#include "core/TextMatch.h"
 #include "core/Workspace.h"
 #include "scene/Anim.h"
 #include "media/Media.h"
@@ -68,6 +69,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <functional>
+#include <unordered_set>
 
 namespace lila::scene
 {
@@ -98,6 +100,45 @@ std::vector<NodeId> idsOf(const std::vector<std::string>& names)
     std::vector<NodeId> ids;
     for (const std::string& n : names)
         ids.push_back(nodeNamed(n).id());
+    return ids;
+}
+
+/** The nodes a name, path or wildcard pattern stands for. A pattern with a '|' is matched against full paths. */
+std::vector<NodeId> nodesMatching(const std::string& pattern)
+{
+    const Graph& g = Graph::current();
+    std::vector<NodeId> out = g.findAll(pattern);
+    if (!out.empty() || !textMatch::isGlob(pattern))
+        return out;
+    const bool onPath = pattern.find('|') != std::string::npos;
+    const std::string want = onPath && pattern.front() != '|' ? "*|" + pattern : pattern;
+    for (NodeId id : g.nodes())
+        if (textMatch::glob(want, onPath ? g.fullPath(id) : g.node(id)->name()))
+            out.push_back(id);
+    return out;
+}
+
+/** The objects select() is given: each name must be one node, each wildcard pattern at least one object. */
+std::vector<NodeId> selectTargets(const std::vector<std::string>& names)
+{
+    const Graph& g = Graph::current();
+    std::vector<NodeId> ids;
+    for (const std::string& name : names)
+    {
+        if (!textMatch::isGlob(name) || !g.findAll(name).empty())
+        {
+            ids.push_back(nodeNamed(name).id());
+            continue;
+        }
+        std::vector<NodeId> found = nodesMatching(name);
+        std::erase_if(found, [&](NodeId id) { return !g.node(id)->type().dag; });
+        if (found.empty())
+            throw CommandError("no object matches '" + name + "'");
+        ids.insert(ids.end(), found.begin(), found.end());
+    }
+    // Overlapping patterns name an object more than once, which would toggle it back off.
+    std::unordered_set<NodeId> seen;
+    std::erase_if(ids, [&](NodeId id) { return !seen.insert(id).second; });
     return ids;
 }
 
@@ -985,7 +1026,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "ls",
-        .doc = "List nodes, optionally filtered by type or the selection.",
+        .doc = "List nodes, optionally filtered by name, type or the selection. Names take wildcards, ignoring case: * any characters, ? one, "
+               "[a-c] one of a range. A pattern with a | matches the full path.",
         .positionalDoc = "names",
         .flags = {
             {"type", "typ", T::String, nullptr, "Only nodes of this type (or derived)."},
@@ -996,14 +1038,14 @@ void registerCommands()
         .run = [](const Args& a) -> json {
             std::vector<NodeId> ids = a.get<bool>("selection") ? Graph::current().selection() : Graph::current().nodes();
             // A short name matching several nodes lists them all, like a pattern would.
-            std::vector<NodeId> wanted;
+            std::unordered_set<NodeId> wanted;
             bool filtered = false;
             for (const json& v : a.positional)
                 if (v.is_string())
                 {
                     filtered = true;
-                    for (NodeId id : Graph::current().findAll(v.get<std::string>()))
-                        wanted.push_back(id);
+                    for (NodeId id : nodesMatching(v.get<std::string>()))
+                        wanted.insert(id);
                 }
             json out = json::array();
             for (NodeId id : ids)
@@ -1013,7 +1055,7 @@ void registerCommands()
                     continue;
                 if (a.get<bool>("dag") && !n->type().dag)
                     continue;
-                if (filtered && std::find(wanted.begin(), wanted.end(), id) == wanted.end())
+                if (filtered && !wanted.contains(id))
                     continue;
                 out.push_back(Graph::current().path(id));
             }
@@ -1023,7 +1065,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "select",
-        .doc = "Select objects. Replaces the selection unless add/deselect/toggle.",
+        .doc = "Select objects. Replaces the selection unless add/deselect/toggle. Names take wildcards, ignoring case, and pick every object "
+               "that matches: select(\"UCX_*\").",
         .positionalDoc = "objects",
         .flags = {
             {"add", "add", T::Bool, false, ""},
@@ -1049,7 +1092,7 @@ void registerCommands()
                               : a.get<bool>("deselect") ? SelectMode::Remove
                               : a.get<bool>("toggle") ? SelectMode::Toggle
                                                      : SelectMode::Replace;
-            Graph::current().select(idsOf(names), mode);
+            Graph::current().select(selectTargets(names), mode);
             // Replacing the selection with nothing selects nothing at all, components included.
             if (names.empty() && mode == SelectMode::Replace)
                 components::clear();

@@ -182,6 +182,31 @@ TEST_CASE("outliner notes: set, read, removed, undone, and found by the filter")
     run("newScene");
 }
 
+TEST_CASE("select and ls take wildcards")
+{
+    run("newScene");
+    run("group", {{"empty", true}, {"name", "Roof"}});
+    for (const char* n : {"UCX_Roof_01", "UCX_Roof_02", "Wall"})
+        run("spaceLocator", {{"name", n}});
+    run("parent", {{"args", {"UCX_Roof_02", "Roof"}}});
+
+    auto selected = [] { return run("ls", {{"selection", true}}); };
+    run("select", {{"args", {"ucx_*"}}});
+    CHECK(selected() == json::array({"UCX_Roof_01", "UCX_Roof_02"}));
+    run("select", {{"args", {"UCX_*", "UCX_Roof_0[1-2]"}}, {"toggle", true}});
+    CHECK(selected().empty());
+    run("select", {{"args", {"Roof|*"}}});
+    CHECK(selected() == json::array({"UCX_Roof_02"}));
+    run("select", {{"args", {"Wal?"}}, {"add", true}});
+    CHECK(selected() == json::array({"UCX_Roof_02", "Wall"}));
+
+    CHECK_THROWS(run("select", {{"args", {"nothing*"}}}));
+    CHECK(selected().size() == 2);
+    CHECK(run("ls", {{"args", {"UCX_*"}}, {"dag", true}}).size() == 2);
+    CHECK(run("ls", {{"args", {"nothing*"}}}).empty());
+    run("newScene");
+}
+
 TEST_CASE("outliner filter completes the type key and type names")
 {
     const std::vector<std::string> types{"camera", "locator", "mesh", "polyMeshEdit", "transform"};

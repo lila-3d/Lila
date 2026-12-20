@@ -1,6 +1,7 @@
 #include "ui/OutlinerFilter.h"
 
 #include "core/Profile.h"
+#include "core/TextMatch.h"
 #include "scene/Node.h"
 #include "scene/ObjectNotes.h"
 #include "ui/TokenCompleter.h"
@@ -24,40 +25,6 @@ std::string lowered(std::string_view s)
     return out;
 }
 
-bool isGlob(std::string_view s)
-{
-    return s.find_first_of("*?[") != std::string_view::npos;
-}
-
-/** Matches the class starting at pattern[i] == '['; sets end to the index after ']'. False for an unclosed class. */
-bool classMatch(std::string_view pattern, size_t i, char c, bool& hit, size_t& end)
-{
-    size_t j = i + 1;
-    bool negate = j < pattern.size() && (pattern[j] == '!' || pattern[j] == '^');
-    if (negate)
-        ++j;
-    size_t first = j;
-    bool in = false;
-    // A ']' straight after the opening is a member, not the close.
-    for (; j < pattern.size() && (pattern[j] != ']' || j == first); ++j)
-    {
-        char lo = lower(pattern[j]);
-        char hi = lo;
-        if (j + 2 < pattern.size() && pattern[j + 1] == '-' && pattern[j + 2] != ']')
-        {
-            hi = lower(pattern[j + 2]);
-            j += 2;
-        }
-        if (lower(c) >= lo && lower(c) <= hi)
-            in = true;
-    }
-    if (j >= pattern.size())
-        return false;
-    end = j + 1;
-    hit = in != negate;
-    return true;
-}
-
 std::vector<std::string> split(std::string_view text, bool commas)
 {
     std::vector<std::string> out;
@@ -79,40 +46,7 @@ std::vector<std::string> split(std::string_view text, bool commas)
 }
 } // namespace
 
-bool globMatch(std::string_view pattern, std::string_view text)
-{
-    size_t p = 0, t = 0;
-    size_t starP = std::string_view::npos, starT = 0;
-    while (t < text.size())
-    {
-        if (p < pattern.size() && pattern[p] == '*')
-        {
-            starP = p++;
-            starT = t;
-            continue;
-        }
-        if (p < pattern.size())
-        {
-            bool hit = false;
-            size_t next = p + 1;
-            if (pattern[p] != '[' || !classMatch(pattern, p, text[t], hit, next))
-                hit = pattern[p] == '?' || lower(pattern[p]) == lower(text[t]);
-            if (hit)
-            {
-                p = next;
-                ++t;
-                continue;
-            }
-        }
-        if (starP == std::string_view::npos)
-            return false;
-        p = starP + 1;
-        t = ++starT;
-    }
-    while (p < pattern.size() && pattern[p] == '*')
-        ++p;
-    return p == pattern.size();
-}
+bool globMatch(std::string_view pattern, std::string_view text) { return textMatch::glob(pattern, text); }
 
 int fuzzyScore(std::string_view pattern, std::string_view text)
 {
@@ -155,7 +89,7 @@ std::vector<std::string> filterCompletions(std::string_view token, const std::ve
     if (low.starts_with(kKey))
     {
         std::string_view value = rest.substr(kKey.size());
-        if (isGlob(value))
+        if (textMatch::isGlob(value))
             return out;
         for (const std::string& name : completion::rank(typeNames, value))
             out.push_back(negate + std::string(kKey) + name);
@@ -214,7 +148,7 @@ Filter::Filter(std::string_view text, bool regex)
         {
             term.text = lowered(tok);
             term.onPath = tok.find('|') != std::string::npos;
-            term.glob = isGlob(tok);
+            term.glob = textMatch::isGlob(tok);
         }
         (negate ? mExclude : mInclude).push_back(std::move(term));
     }
