@@ -19,6 +19,7 @@
 #include "ui/Actions.h"
 #include "ui/BringBack.h"
 #include "ui/Deletion.h"
+#include "ui/GripSplitter.h"
 #include "ui/Hotkeys.h"
 #include "ui/IconBars.h"
 #include "ui/Icons.h"
@@ -1872,42 +1873,6 @@ QWidget* filteredOutliner(QWidget* parent, bool primary, QWidget* trailing = nul
     QObject::connect(regex, &QAction::toggled, pane, apply);
     return pane;
 }
-
-/** A splitter handle with a short grip line. */
-class GripHandle : public QSplitterHandle
-{
-public:
-    using QSplitterHandle::QSplitterHandle;
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter p(this);
-        p.fillRect(rect(), themeShade(underMouse() ? 70 : 52));
-        p.setPen(themeShade(120));
-        int y = height() / 2, half = std::min(14, width() / 4);
-        p.drawLine(width() / 2 - half, y, width() / 2 + half, y);
-    }
-    void enterEvent(QEnterEvent* e) override
-    {
-        QSplitterHandle::enterEvent(e);
-        update();
-    }
-    void leaveEvent(QEvent* e) override
-    {
-        QSplitterHandle::leaveEvent(e);
-        update();
-    }
-};
-
-class GripSplitter : public QSplitter
-{
-public:
-    using QSplitter::QSplitter;
-
-protected:
-    QSplitterHandle* createHandle() override { return new GripHandle(orientation(), this); }
-};
 } // namespace
 
 OutlinerPanel::OutlinerPanel(QWidget* parent) : QWidget(parent)
@@ -1917,8 +1882,7 @@ OutlinerPanel::OutlinerPanel(QWidget* parent) : QWidget(parent)
     setProperty("hotkeyHover", true);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    auto* split = new GripSplitter(Qt::Vertical, this);
-    split->setHandleWidth(5);
+    auto* split = new GripSplitter(this);
 
     auto* toggle = new QToolButton;
     toggle->setObjectName("outlinerSplit");
