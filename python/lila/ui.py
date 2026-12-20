@@ -18,7 +18,7 @@ attributes, and decorate a function with @panel to get a dockable window.
 
 import _lila
 
-API_VERSION = (1, 1)
+API_VERSION = (1, 2)
 """The version of this module's extension UI API, (major, minor). The minor number goes up when something is added; the
 major one when something an extension may use changes or goes away, which the release notes then list under Extension API changes."""
 
