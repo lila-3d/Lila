@@ -666,8 +666,9 @@ struct ImagePlanePush
     glm::vec4 texel;
     glm::vec4 outline; // rgb: line color, display-encoded; w: 1 for outline mode
     glm::vec4 key;     // rgb: background to clear, display-encoded; w: tolerance, 0 for none
+    glm::vec4 tint;    // rgb: flat color, display-encoded; w: 1 to use it
 };
-static_assert(sizeof(ImagePlanePush) == 224, "matches ImagePlanePush in imageplane.slang");
+static_assert(sizeof(ImagePlanePush) == 240, "matches ImagePlanePush in imageplane.slang");
 
 struct AllocatedBuffer
 {
@@ -8604,6 +8605,7 @@ struct Renderer::Impl
             push.texel = glm::vec4(0.5f / float(std::max(p.image->width, 1)), 0.5f / float(std::max(p.image->height, 1)), 0.0f, behind ? 1.0f : 0.0f);
             push.outline = glm::vec4(p.outlineColor, p.outline ? 1.0f : 0.0f);
             push.key = p.key;
+            push.tint = p.tint;
             vkCmdPushConstants(cmd, imagePlaneLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
             vkCmdDraw(cmd, 6, 1, 0, 0);
         }

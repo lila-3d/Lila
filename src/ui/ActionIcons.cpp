@@ -135,6 +135,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"create.cameraFromView", "camera-plus"},
     {"create.emptyGroup", "folder"},
     {"create.imagePlane", "photo"},
+    {"create.sceneIcon", "icons"},
     {"imagePlane.cut", "slice"},
     {"imagePlane.guides", "angle"},
     {"imagePlane.thisViewOnly", "eye-pin"},

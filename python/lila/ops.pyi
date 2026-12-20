@@ -5160,7 +5160,7 @@ def ikPose(*objects: Any, position: Sequence[float] | None = None, rotation: Seq
         rotateBy: World rotation added, degrees XYZ. Short form rb.
     """
 
-def imagePlane(*objects: Any, fileName: str | None = None, camera: str | None = None, name: str | None = None, showInAllViews: bool | None = None, skipSelect: bool | None = None, useFrameExtension: bool | None = None, frameOffset: int | None = None, startFrame: float | None = None, fps: float | None = None, fit: str | None = None, width: float | None = None, height: float | None = None, maintainRatio: bool | None = None, offsetX: float | None = None, offsetY: float | None = None, depth: float | None = None, rotation: float | None = None, alphaGain: float | None = None, brightness: float | None = None, contrast: float | None = None, displayColor: str | None = None, displayMode: str | None = None, placement: str | None = None, views: str | None = None, locked: bool | None = None, drawOrder: int | None = None, keyBackground: bool | None = None, keyTolerance: float | None = None, f: str | None = None, c: str | None = None, n: str | None = None, sia: bool | None = None, ss: bool | None = None, ufe: bool | None = None, fo: int | None = None, sf: float | None = None, fi: str | None = None, w: float | None = None, h: float | None = None, mr: bool | None = None, ox: float | None = None, oy: float | None = None, d: float | None = None, ro: float | None = None, ag: float | None = None, br: float | None = None, ct: float | None = None, dc: str | None = None, dm: str | None = None, pl: str | None = None, vw: str | None = None, lk: bool | None = None, do: int | None = None, kb: bool | None = None, kt: float | None = None) -> Any:
+def imagePlane(*objects: Any, fileName: str | None = None, camera: str | None = None, name: str | None = None, showInAllViews: bool | None = None, skipSelect: bool | None = None, useFrameExtension: bool | None = None, frameOffset: int | None = None, startFrame: float | None = None, fps: float | None = None, fit: str | None = None, width: float | None = None, height: float | None = None, maintainRatio: bool | None = None, offsetX: float | None = None, offsetY: float | None = None, depth: float | None = None, rotation: float | None = None, alphaGain: float | None = None, brightness: float | None = None, contrast: float | None = None, displayColor: str | None = None, displayMode: str | None = None, placement: str | None = None, views: str | None = None, locked: bool | None = None, drawOrder: int | None = None, faceCamera: bool | None = None, recolor: bool | None = None, color: Sequence[Any] | None = None, keyBackground: bool | None = None, keyTolerance: float | None = None, f: str | None = None, c: str | None = None, n: str | None = None, sia: bool | None = None, ss: bool | None = None, ufe: bool | None = None, fo: int | None = None, sf: float | None = None, fi: str | None = None, w: float | None = None, h: float | None = None, mr: bool | None = None, ox: float | None = None, oy: float | None = None, d: float | None = None, ro: float | None = None, ag: float | None = None, br: float | None = None, ct: float | None = None, dc: str | None = None, dm: str | None = None, pl: str | None = None, vw: str | None = None, lk: bool | None = None, do: int | None = None, fc: bool | None = None, rc: bool | None = None, col: Sequence[Any] | None = None, kb: bool | None = None, kt: float | None = None) -> Any:
     """Create an image plane for modelling from reference images, or edit the image plane named. Returns its name.
 
     Args:
@@ -5191,6 +5191,9 @@ def imagePlane(*objects: Any, fileName: str | None = None, camera: str | None = 
         views: Views it shows in, space separated (persp front ...). Empty for the default. Short form vw.
         locked: Not pickable in the viewport (reference mode). Short form lk.
         drawOrder: Higher draws in front of lower among planes with the same placement. Short form do.
+        faceCamera: Turn a free plane to face whichever view draws it. Short form fc.
+        recolor: Draw every visible pixel in color, keeping the image's alpha. Short form rc.
+        color: The color recolor draws in, linear [r, g, b]. Short form col.
         keyBackground: Clear the picture's background (its top left corner's color). Short form kb.
         keyTolerance: How far from the background color still clears, 0 to 1. Short form kt.
     """
@@ -9949,6 +9952,21 @@ def sceneGraphUngroup(*objects: Any) -> Any:
 
     Args:
         objects: view node.
+    """
+
+def sceneIcon(*objects: Any, position: Sequence[Any] | None = None, size: float | None = None, color: Sequence[Any] | None = None, faceCamera: bool | None = None, onTop: bool | None = None, parent: str | None = None, name: str | None = None, skipSelect: bool | None = None, p: Sequence[Any] | None = None, s: float | None = None, col: Sequence[Any] | None = None, fc: bool | None = None, ot: bool | None = None, n: str | None = None, ss: bool | None = None) -> Any:
+    """Place a flat icon in the scene: an SVG or image file, or one of Lila's own icons by name ("map-pin", "alert-triangle"). It is an image plane that faces the camera and is hidden by geometry in front of it. It moves, parents, hides and saves like any object, and makes no mesh. Returns its name.
+
+    Args:
+        objects: file or icon name.
+        position: World position, [x, y, z]. Default: the origin. Short form p.
+        size: Width, cm. Short form s. Default 20.0.
+        color: Linear [r, g, b] to draw it in. By default a file keeps its own colors, and a one-color icon (Lila's, or an SVG using currentColor) is white. Short form col.
+        faceCamera: Turn to face whichever view draws it. Short form fc. Default True.
+        onTop: Draw over all geometry. Short form ot. Default False.
+        parent: Object to parent it under.
+        name: Name; made unique. Default: the icon's. Short form n.
+        skipSelect: Don't select the new icon. Short form ss. Default False.
     """
 
 def sceneInfo() -> Any:

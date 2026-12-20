@@ -126,7 +126,7 @@ void MainWindow::buildMenus()
     addSubmenu("Create", "Polygon Primitives");
     menus::addActions("Create/Polygon Primitives", {"create.cube", "create.sphere", "create.cylinder", "create.capsule", "create.cone", "create.plane", "create.torus",
                                              "create.disc", "create.pipe", "create.quadSphere", "create.icoSphere"});
-    menus::addActions("Create", {"create.locator", "measure.annotate", "create.camera", "create.cameraFromView", "create.skyAtmosphere", "create.fogVolume", "create.emptyGroup", "create.turntableBase", "create.audio", "anim.importFootage"});
+    menus::addActions("Create", {"create.locator", "measure.annotate", "create.sceneIcon", "create.camera", "create.cameraFromView", "create.skyAtmosphere", "create.fogVolume", "create.emptyGroup", "create.turntableBase", "create.audio", "anim.importFootage"});
     addSubmenu("Create", "Reference Images");
     menus::addActions("Create/Reference Images", {"create.imagePlane", "imagePlane.cut", "imagePlane.guides"});
     addSubmenu("Create/Reference Images", "Image Plane Views");
