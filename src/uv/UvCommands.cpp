@@ -10,6 +10,7 @@
 #include "bake/BakeNodes.h"
 #include "bake/Naming.h"
 #include "scene/Camera.h"
+#include "scene/ComponentPick.h"
 #include "scene/Components.h"
 #include "scene/DeformEval.h"
 #include "scene/Graph.h"
@@ -100,15 +101,22 @@ void renumberUvSets(geo::Mesh& m, const std::vector<std::string>& order)
         corners.rename("~uvset" + std::to_string(i), geo::attr::uvName(int(i)));
 }
 
-/** Meshes to work on: the component selection converted to kind, or whole selected meshes in object mode. */
+/**
+ * Whole meshes to work on: the selected ones, and those under them with includeChildren. Collision meshes (UCX_, UBX_,
+ * USP_, UCP_) have no use for uvs and would take texture space, so they count only when nothing else is selected.
+ */
 std::vector<NodeId> uvTargetMeshes(const Graph& g)
 {
-    if (includeChildren())
-        return meshesUnder(g, g.selection());
     std::vector<NodeId> out;
-    for (NodeId id : g.selection())
-        if (Node* n = g.node(id); n && n->type().isA("mesh"))
-            out.push_back(id);
+    if (includeChildren())
+        out = meshesUnder(g, g.selection());
+    else
+        for (NodeId id : g.selection())
+            if (Node* n = g.node(id); n && n->type().isA("mesh"))
+                out.push_back(id);
+    auto collision = [&](NodeId id) { return scene::selectionMask::isCollisionName(g.node(id)->name()); };
+    if (!std::ranges::all_of(out, collision))
+        std::erase_if(out, collision);
     return out;
 }
 
