@@ -51,6 +51,7 @@
 #include <QDockWidget>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QHelpEvent>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -69,6 +70,7 @@
 #include <QTimer>
 #include <QWheelEvent>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -537,6 +539,22 @@ public:
         QStyledItemDelegate::updateEditorGeometry(editor, row, index);
     }
 
+    /** Room for the indent too, so scrolling sideways reaches the end of a name. */
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        return QStyledItemDelegate::sizeHint(option, index) + QSize(indent(index.data(kDepthRole).toInt()), 0);
+    }
+
+    bool helpEvent(QHelpEvent* e, QAbstractItemView* view, const QStyleOptionViewItem& option, const QModelIndex& index) override
+    {
+        if (e->type() != QEvent::ToolTip || !index.isValid() || index.data(Qt::ToolTipRole).isValid())
+            return QStyledItemDelegate::helpEvent(e, view, option, index);
+        // The name can be wider than the list.
+        QToolTip::showText(e->globalPos(), QString("<b>%1</b><br>Middle-drag to move it in the list.").arg(index.data().toString().toHtmlEscaped()), view,
+                           option.rect);
+        return true;
+    }
+
 private:
     static constexpr int kArrow = 12;
     static int indent(int depth) { return depth > 0 ? 4 + depth * 14 : 0; }
@@ -713,7 +731,6 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
     mList = new QListWidget(this);
     mList->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     mList->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    mList->setToolTip("Middle-drag a material to move it in the list.");
     mList->setItemDelegate(new InstanceRowDelegate(mList));
     new MiddleDragReorder(
         mList, [this] { return mList->count() && isDefaultRow(mList->item(0)) ? 1 : 0; },

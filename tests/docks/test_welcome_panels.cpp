@@ -16,6 +16,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QKeyEvent>
+#include <QHelpEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -26,6 +27,7 @@
 #include <QScrollBar>
 #include <QSplitter>
 #include <QToolButton>
+#include <QToolTip>
 #include <QTreeWidget>
 
 #include <map>
@@ -200,6 +202,12 @@ TEST_CASE("material editor filters by name and shows icon-only buttons in order"
     filter->clear();
     CHECK(shown().size() == all + 1);
 
+    const QRect row = list->visualItemRect(list->findItems("M_RedBRICK", Qt::MatchExactly).value(0));
+    QHelpEvent hover(QEvent::ToolTip, row.center(), list->viewport()->mapToGlobal(row.center()));
+    QApplication::sendEvent(list->viewport(), &hover);
+    CHECK(QToolTip::text().contains("M_RedBRICK"));
+    QToolTip::hideText();
+
     QStringList tips;
     for (QPushButton* b : editor.findChild<QWidget*>("materialEditorTop")->findChildren<QPushButton*>(Qt::FindDirectChildrenOnly))
         if (b->text().isEmpty() && !b->icon().isNull())
@@ -314,6 +322,25 @@ TEST_CASE("material editor shows the read-only note only while Default is curren
     editor.showMaterial("Default");
     pump();
     CHECK(notes() == 1);
+}
+
+TEST_CASE("material editor rows are wide enough for an indented instance's whole name")
+{
+    registerWelcomeUi();
+    ops::execute("newScene", json::object());
+    ops::execute("createMaterial", {{"args", {"M_Base"}}});
+    const std::string name = "MI_House_Wall_Plaster_With_A_Name_Much_Wider_Than_The_List_It_Is_Shown_In";
+    ops::execute("createMaterialInstance", {{"args", json::array({"M_Base", name})}});
+    ui::MaterialEditor editor;
+    editor.show();
+    pump();
+    auto* list = editor.findChild<QListWidget*>();
+    REQUIRE(list);
+    const auto found = list->findItems(QString::fromStdString(name), Qt::MatchExactly);
+    REQUIRE(found.size() == 1);
+    const QRect row = list->visualItemRect(found[0]);
+    CHECK(row.width() >= list->fontMetrics().horizontalAdvance(found[0]->text()) + 18 + 4);
+    CHECK(list->horizontalScrollBar()->maximum() >= row.width() - list->viewport()->width());
 }
 
 TEST_CASE("material editor's list grows by dragging the bar under it, and keeps its height")
