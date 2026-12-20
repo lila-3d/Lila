@@ -204,9 +204,10 @@ CurveToolkit::CurveToolkit(QWidget* parent) : QWidget(parent)
                                                  "layers-subtract", body, "Boolean"),
                               "curve.booleanUnion");
     add("Planar",
-        curveGroup({push("curve.text", "Text", body), push("curve.textMesh", "Text Mesh", body), push("curve.bevelPlus", "Bevel+", body), planarBoolean,
+        curveGroup({push("curve.text", "Text", body), push("curve.textMesh", "Text Mesh", body), push("curve.svgMesh", "SVG Mesh", body), push("curve.bevelPlus", "Bevel+", body),
+                    planarBoolean,
                     push("curve.offsetRegion", "Offset Region", body), push("curve.insetSkeleton", "Skeleton", body)},
-                   {"curve.centerLine", "curve.roof"}, 2, body),
+                   {"curve.importSvg", "curve.centerLine", "curve.roof"}, 2, body),
         false);
     add("Sections and Groom",
         curveGroup({push("curve.contour", "Contour", body), push("curve.sectionTool", "Section", body), push("groom.create", "New Groom", body),

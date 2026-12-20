@@ -1866,6 +1866,7 @@ void registerBuiltins()
     registerWorldAttrs("piecesModifier", {.matrices = {"meshMatrix"}});
     // Curve history: world-space curves in, world-space geometry out; curves of their own (unconnected) move with the scene.
     registerNeutral("curveText");
+    registerNeutral("curveSvg");
     for (const char* t : {"curveLoft", "curveNetwork", "curvePatch", "meshBorderBlend"})
         registerWorldAttrs(t, {.worldOutput = true});
     registerWorldAttrs("bevelPlus", {.matrices = {"meshMatrix"}});

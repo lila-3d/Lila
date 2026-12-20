@@ -347,6 +347,8 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"curve.fair", "wave-sine"},
     {"curve.text", "typography"},
     {"curve.textMesh", "text-size"},
+    {"curve.importSvg", "file-type-svg"},
+    {"curve.svgMesh", "svg"},
     {"curve.bevelPlus", "border-corner-rounded"},
     {"curve.booleanUnion", "layers-union"},
     {"curve.booleanSubtract", "layers-subtract"},

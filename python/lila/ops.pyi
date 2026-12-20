@@ -8760,6 +8760,13 @@ def reloadReference(*objects: Any) -> Any:
         objects: namespace.
     """
 
+def reloadSvg(*objects: Any) -> Any:
+    """Read the files of curveSvg nodes again. Lila's window does this by itself when a file changes. Returns the nodes.
+
+    Args:
+        objects: curveSvg nodes (omit for all of them).
+    """
+
 def relocateScene(*objects: Any, to: Sequence[float] | None = None, offset: Sequence[float] | None = None, axes: str | None = None, rotation: str | None = None, nodes: Sequence[Any] | None = None, selectedOnly: bool | None = None, dryRun: bool | None = None, **flags: Any) -> Any:
     """Move the whole scene (or chosen hierarchies) so a point becomes the world origin, keeping every rig, deformer and animation working.
 
@@ -11784,6 +11791,44 @@ def surfacePin(*objects: Any, mode: str | None = None, uv: Sequence[Any] | None 
         uvSet: The uv set read. Default 'uv0'.
         position: With no objects: where the pin goes, world space.
         name: Name for the pin locator.
+    """
+
+def svgMesh(*objects: Any, file: str | None = None, scale: float | None = None, plane: str | None = None, center: bool | None = None, extrudeDepth: float | None = None, extrudeDivisions: int | None = None, sideProfile: str | None = None, sideWidth: float | None = None, sideSegments: int | None = None, frontBevel: bool | None = None, frontWidth: float | None = None, frontDepth: float | None = None, frontProfile: str | None = None, frontSegments: int | None = None, backBevel: bool | None = None, backWidth: float | None = None, backDepth: float | None = None, backProfile: str | None = None, backSegments: int | None = None, customProfile: str | None = None, frontCap: bool | None = None, backCap: bool | None = None, capSpacing: float | None = None, capQuads: bool | None = None, smoothingAngle: float | None = None, uvScale: float | None = None, normal: Sequence[float] | None = None, tolerance: float | None = None, maxAngle: float | None = None, constructionHistory: bool | None = None, name: str | None = None, ch: bool | None = None, n: str | None = None) -> Any:
+    """Make an SVG file as a solid mesh in one step. A curveSvg node reads the file and feeds a bevelPlus, both live: saving the file again rebuilds the mesh, and the scale, depth and bevels stay editable. Strokes become outlines of their width, unpainted shapes are left out and overlapping ones join. Takes every curveSvg and bevelPlus setting. Returns [mesh, curveSvg, bevelPlus].
+
+    Args:
+        objects: file.
+        file: SVG file. Relative paths resolve from the workspace root, then the scene folder.
+        scale: cm per SVG unit (px). Default 0.1.
+        plane: Plane the drawing lies on: xy (front), xz (ground) or yz (side). One of 'xy', 'xz', 'yz'. Default 'xy'.
+        center: Centre the drawing on the origin. When off, its top left corner goes there. Default True.
+        extrudeDepth: Length of the straight sides along the normal, cm. Negative extrudes the other way. Default 0.5.
+        extrudeDivisions: Rows of faces along flat sides. Default 1.
+        sideProfile: Shape of the sides: flat, or curved from the outline at the middle in to each end. matchEnds uses the front and back profiles and segments. One of 'flat', 'matchEnds', 'straight', 'convex', 'concave', 'step', 'custom'. Default 'flat'.
+        sideWidth: How far curved sides come in from the outline by the time they reach each end, cm. Default 0.3.
+        sideSegments: Segments from the middle to each end on curved sides. matchEnds uses the front's and back's. Default 6.
+        frontBevel: Bevel the front. Default False.
+        frontWidth: How far in from the outline the front bevel reaches, cm. Default 0.3.
+        frontDepth: How far the front bevel rises past the sides, cm. Default 0.5.
+        frontProfile: Shape across the front bevel: straight, convex round, concave cove, steps or custom. One of 'straight', 'convex', 'concave', 'step', 'custom'. Default 'straight'.
+        frontSegments: Segments across the front bevel (steps for step). Default 1.
+        backBevel: Bevel the back. Default False.
+        backWidth: How far in from the outline the back bevel reaches, cm. Default 0.3.
+        backDepth: How far the back bevel reaches past the sides, cm. Default 0.5.
+        backProfile: Shape across the back bevel. One of 'straight', 'convex', 'concave', 'step', 'custom'. Default 'straight'.
+        backSegments: Segments across the back bevel. Default 1.
+        customProfile: Custom profile points "inset:rise ..." from the side to the cap, e.g. "0:0 0.2:0.7 1:1".
+        frontCap: Close the front. Default True.
+        backCap: Close the back. Default False.
+        capSpacing: Quad size on the caps and longest side edge, cm. 0 picks it from the outline. Default 0.0.
+        capQuads: Caps as quads where they fit. When off, they are triangles. Default True.
+        smoothingAngle: Edges where faces meet sharper than this (degrees) are hard. Default 30.0.
+        uvScale: cm per UV unit. 0 fits the caps into 0..1 with the sides to match. Default 0.0.
+        normal: Extrusion direction. Zero fits the plane to the curves (facing up or out). Default [0.0, 0.0, 0.0].
+        tolerance: Largest gap between the curves and the outline, cm. Default 0.01.
+        maxAngle: Largest turn between outline segments, degrees. Default 8.0.
+        constructionHistory: Keep the history node so you can edit its settings. Short form ch. Default True.
+        name: Mesh name; made unique. Default: the file name. Short form n.
     """
 
 def switchSpace(*objects: Any, space: Any | None = None, time: float | None = None, range: Sequence[Any] | None = None, bake: bool | None = None, preserve: str | None = None, key: bool | None = None, hold: bool | None = None, sp: Any | None = None, t: float | None = None, r: Sequence[Any] | None = None, b: bool | None = None, pr: str | None = None, k: bool | None = None, h: bool | None = None) -> Any:
