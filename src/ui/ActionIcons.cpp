@@ -75,6 +75,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"edit.array", "grid-3x3"},
     {"edit.bakeArray", "grid-pattern"},
     {"edit.makeUnique", "unlink"},
+    {"edit.separateInEngine", "layout-grid"},
     {"edit.convertToInstance", "link-plus"},
     {"select.instances", "link"},
     {"select.instanceSource", "target-arrow"},

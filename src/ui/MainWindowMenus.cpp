@@ -108,7 +108,7 @@ void MainWindow::buildMenus()
                         "edit.selectAll", "edit.deselect", "edit.invertSelection", "edit.delete"});
     addSubmenu("Edit", "Quick Select Sets", [](QMenu* m) { sets::attachQuickSelectMenu(m); });
     menus::addActions("Edit", {"#Hierarchy", "edit.duplicate", "edit.duplicateWithTransform", "edit.instance", "edit.instanceReference", "edit.array", "edit.bakeArray",
-                        "edit.makeUnique", "edit.convertToInstance", "select.instances", "select.instanceSource", "edit.group", "edit.lodGroup", "edit.generateLods", "edit.parent", "edit.parentChain", "edit.unparent", "#Naming", "edit.rename", "edit.batchRename", "edit.removeNumberSuffix", "edit.conformNames", "#Settings",
+                        "edit.makeUnique", "edit.convertToInstance", "edit.separateInEngine", "select.instances", "select.instanceSource", "edit.group", "edit.lodGroup", "edit.generateLods", "edit.parent", "edit.parentChain", "edit.unparent", "#Naming", "edit.rename", "edit.batchRename", "edit.removeNumberSuffix", "edit.conformNames", "#Settings",
                         "window.preferences", "window.hotkeyEditor", "window.extensionManager"});
 
     menu("Modify", "Modify");

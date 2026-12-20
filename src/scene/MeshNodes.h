@@ -44,6 +44,7 @@ public:
         kRetopoConstructs,
         kDrawOffset,
         kUvSetNames,
+        kSeparateInEngine,
         kCount
     };
 

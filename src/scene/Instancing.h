@@ -58,6 +58,14 @@ LILA_SCENE_API Kind kind(const Graph& g, NodeId mesh);
 /** What a member shares from: an instance's root, a reference's source, the mesh itself for a source, else kNoNode. */
 LILA_SCENE_API NodeId source(const Graph& g, NodeId mesh);
 
+/**
+ * Whether engines must get each member of `mesh`'s instance group as an object of its own, never as instances in one
+ * instanced draw (Unreal's ISM, Godot's MultiMesh). They still share the mesh. Kept on the group's root. Every send or
+ * export that can make instanced draws asks this.
+ */
+LILA_SCENE_API bool separateInEngine(const Graph& g, NodeId mesh);
+LILA_SCENE_API void setSeparateInEngine(Graph& g, NodeId mesh, bool on);
+
 /** Meshes driven directly by `mesh`'s outMesh. */
 LILA_SCENE_API std::vector<NodeId> directInstances(const Graph& g, NodeId mesh);
 
@@ -102,7 +110,7 @@ LILA_SCENE_API void replaceWithInstance(Graph& g, NodeId src, NodeId target);
 /** Before nodes are deleted: each doomed source hands its data to its first surviving instance. Graph's delete hook. */
 LILA_SCENE_API void beforeDelete(Graph& g, const std::vector<NodeId>& doomed);
 
-/** makeUnique, selectInstances, selectInstanceSource, convertToInstance, instanceInfo; installs beforeDelete as the delete hook. */
+/** makeUnique, selectInstances, selectInstanceSource, convertToInstance, separateInEngine, instanceInfo; installs beforeDelete as the delete hook. */
 LILA_SCENE_API void registerCommands();
 } // namespace instancing
 } // namespace lila::scene

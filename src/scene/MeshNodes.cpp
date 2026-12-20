@@ -461,6 +461,9 @@ NodeType MeshNode::makeType(const NodeType& base)
         {.name = "uvSetNames", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable | AttrHidden,
          .doc = "The UV sets' names in the file they came from (map1, UVChannel_1), a JSON list by set. Exports write them; an "
                 "empty entry or a set past the list goes out as uv0, uv1..."},
+        {.name = "separateInEngine", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable | AttrHidden,
+         .doc = "Game engines get each instance of this mesh as an object of its own, sharing the mesh but never merged into one "
+                "instanced draw, so it can be painted or edited there. Read from the instances' source: see separateInEngine()."},
     };
     t.create = [] { return std::make_unique<MeshNode>(); };
     return t;

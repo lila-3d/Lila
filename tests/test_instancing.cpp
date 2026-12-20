@@ -310,3 +310,26 @@ TEST_CASE("freezing a rotation every instance shares keeps them instances")
     run("freezeTransforms", {{"args", {grp}}});
     CHECK(kind(a) == "none");
 }
+
+TEST_CASE("separateInEngine is one setting per instance group and moves with its data")
+{
+    run("newScene");
+    const std::string rod = run("polyCube", {{"name", "Rod"}})[0];
+    const std::string a = run("instance", {{"args", {rod}}})[0];
+    const std::string b = run("instance", {{"args", {rod}}})[0];
+    CHECK_FALSE(run("instanceInfo", {{"args", {b}}})["separateInEngine"].get<bool>());
+
+    CHECK(run("separateInEngine", {{"args", {a}}}) == json::array({rod}));
+    for (const std::string& n : {rod, a, b})
+        CHECK(run("instanceInfo", {{"args", {n}}})["separateInEngine"].get<bool>());
+    run("undo");
+    CHECK_FALSE(inst::separateInEngine(g(), id(b)));
+    run("redo");
+
+    // The source goes: the instance that takes over its data keeps the setting.
+    run("delete", {{"args", {rod}}});
+    CHECK(inst::separateInEngine(g(), id(a)));
+    CHECK(inst::separateInEngine(g(), id(b)));
+    run("separateInEngine", {{"args", {b}}, {"on", false}});
+    CHECK_FALSE(inst::separateInEngine(g(), id(a)));
+}

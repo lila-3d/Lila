@@ -710,12 +710,15 @@ void registerBuiltins()
         "Gives the selected instances and references data of their own, so edits to them stop reaching the others.");
     cmd("edit.convertToInstance", "Convert to Instances", "Edit", "convertToInstance", json::object(),
         "Replaces the selected meshes with instances of the last one selected. With only one selected, it replaces every identical mesh in the scene.");
+    cmd("edit.separateInEngine", "Separate in Engine", "Edit", "separateInEngine", json::object(),
+        "Sends the instances of the selected meshes to game engines as separate objects that share the mesh, never merged into one "
+        "instanced draw, so each can be painted or edited there. Turn it off in the options or the Attribute Editor.");
     cmd("select.instances", "Select Instances", "Select", "selectInstances", json::object(),
         "Selects every mesh sharing data with the selected ones: their source, instances and references.");
     cmd("select.instanceSource", "Select Instance Source", "Select", "selectInstanceSource", json::object(),
         "Selects the source of the selected instances and references.");
     setEnabledWhen("edit.duplicateWithTransform", [] { return !scene::duplicate::lastPairs().empty(); });
-    for (const char* id : {"edit.instance", "edit.instanceReference", "edit.makeUnique", "edit.convertToInstance", "select.instances", "select.instanceSource"})
+    for (const char* id : {"edit.instance", "edit.instanceReference", "edit.makeUnique", "edit.convertToInstance", "edit.separateInEngine", "select.instances", "select.instanceSource"})
         setEnabledWhen(id, hasSelection);
     cmd("modify.centerPivot", "Center Pivot", "Modify", "centerPivot", json::object(), "Moves each selected object's pivot to the center of its bounds.");
     cmd("display.hide", "Hide Selection", "Display", "hide", json::object(), "Hides the selected objects in every viewport.");
