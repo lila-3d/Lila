@@ -127,6 +127,7 @@ void append(std::vector<std::string>& to, const std::vector<std::string>& from) 
 
 const std::vector<std::string> kOps = {"union", "subtract", "intersect", "xor"};
 const std::vector<std::string> kJoins = {"round", "miter", "square"};
+const std::vector<std::string> kSideProfiles = {"flat", "matchEnds", "straight", "convex", "concave", "step", "custom"};
 const std::vector<std::string> kProfiles = {"straight", "convex", "concave", "step", "custom"};
 
 PlugValue booleanRun(const Node& n, std::vector<std::string>& warnings)
@@ -211,6 +212,21 @@ BevelPlusOptions bevelPlusOptionsOf(const Node& n)
     if (custom.size() < 2)
         custom = parsePairs(s(n, "customProfile"));
     o.front.custom = o.back.custom = custom;
+    if (const int64_t wall = i(n, "sideProfile"); wall > 0)
+    {
+        auto half = [&](const BevelSide& end) {
+            BevelSide s = end;
+            s.width = std::max(0.0, f(n, "sideWidth"));
+            if (wall > 1)
+            {
+                s.profile = BevelProfile(std::clamp<int64_t>(wall - 2, 0, 4));
+                s.segments = int(std::max<int64_t>(1, i(n, "sideSegments")));
+            }
+            return s;
+        };
+        o.sideFront = half(o.front);
+        o.sideBack = half(o.back);
+    }
     o.frontCap = b(n, "frontCap");
     o.backCap = b(n, "backCap");
     o.capSpacing = std::max(0.0, f(n, "capSpacing"));
@@ -401,7 +417,12 @@ void registerTypesHere()
     bp.push_back({.name = "meshMatrix", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0), .flags = AttrInput | AttrStorable | AttrHidden,
                   .doc = "The mesh's world matrix when it was made. The curves are read relative to it, so the mesh is at their transform."});
     for (AttrDef a : {fAttr("extrudeDepth", 2.0, "Length of the straight sides along the normal, cm. Negative extrudes the other way.", ext),
-                      iAttr("extrudeDivisions", 1, "Rows of faces along the sides.", ext, 1),
+                      iAttr("extrudeDivisions", 1, "Rows of faces along flat sides.", ext, 1),
+                      eAttr("sideProfile", kSideProfiles, 0,
+                            "Shape of the sides: flat, or curved from the outline at the middle in to each end. matchEnds uses the front and back "
+                            "profiles and segments.", ext),
+                      fAttr("sideWidth", 0.3, "How far curved sides come in from the outline by the time they reach each end, cm.", ext, 0.0),
+                      iAttr("sideSegments", 6, "Segments from the middle to each end on curved sides. matchEnds uses the front's and back's.", ext, 1),
                       bAttr("frontBevel", true, "Bevel the front.", fb),
                       fAttr("frontWidth", 0.3, "How far in from the outline the front bevel reaches, cm.", fb, 0.0),
                       fAttr("frontDepth", 0.5, "How far the front bevel rises past the sides, cm.", fb, 0.0),
@@ -1003,10 +1024,10 @@ void registerCommandsHere()
         .adjustable = true,
     });
     layout("bevelPlus", "bevelPlus",
-           {"extrudeDepth", "extrudeDivisions", "frontBevel", "frontWidth", "frontDepth", "frontProfile", "frontSegments", "customProfile", "backBevel",
+           {"extrudeDepth", "extrudeDivisions", "sideProfile", "sideWidth", "sideSegments", "frontBevel", "frontWidth", "frontDepth", "frontProfile", "frontSegments", "customProfile", "backBevel",
             "backWidth", "backDepth", "backProfile", "backSegments"},
            {{"extrudeDepth", {-1e5, 1e5, 0.1, " cm"}},
-            {"frontWidth", {0.0, 1e4, 0.05, " cm"}},
+            {"sideWidth", {0.0, 1e4, 0.05, " cm"}}, {"frontWidth", {0.0, 1e4, 0.05, " cm"}},
             {"frontDepth", {0.0, 1e4, 0.05, " cm"}},
             {"backWidth", {0.0, 1e4, 0.05, " cm"}},
             {"backDepth", {0.0, 1e4, 0.05, " cm"}},
@@ -1057,7 +1078,7 @@ void registerCommandsHere()
     {
         namespace opt = ops::options;
         opt::Override o;
-        o.order = {"text", "font", "size", "alignment", "anchor", "wrapWidth", "extrudeDepth", "frontBevel", "frontWidth", "frontDepth", "frontProfile",
+        o.order = {"text", "font", "size", "alignment", "anchor", "wrapWidth", "extrudeDepth", "sideProfile", "sideWidth", "sideSegments", "frontBevel", "frontWidth", "frontDepth", "frontProfile",
                    "frontSegments", "backBevel", "backWidth", "backDepth", "backProfile", "backSegments"};
         o.hidden = {"name"};
         for (const char* type : {"curveText", "bevelPlus"})
@@ -1072,7 +1093,7 @@ void registerCommandsHere()
         opt::setOverride("textMesh", std::move(o));
 
         opt::Override svg;
-        svg.order = {"scale", "plane", "center", "extrudeDepth", "frontBevel", "frontWidth", "frontDepth", "frontProfile",
+        svg.order = {"scale", "plane", "center", "extrudeDepth", "sideProfile", "sideWidth", "sideSegments", "frontBevel", "frontWidth", "frontDepth", "frontProfile",
                      "frontSegments", "backBevel", "backWidth", "backDepth", "backProfile", "backSegments"};
         svg.hidden = {"name", "file"}; // the action asks for the file
         for (const char* type : {"curveSvg", "bevelPlus"})

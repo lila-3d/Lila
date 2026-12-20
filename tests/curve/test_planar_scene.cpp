@@ -179,6 +179,30 @@ TEST_CASE("svgMesh outlines strokes, follows its file and survives losing it")
     CHECK_THROWS(run("svgMesh", {{"args", {svg}}}));
 }
 
+TEST_CASE("edits stacked on text and SVG meshes survive a change of the source")
+{
+    run("newScene");
+    json r = run("textMesh", {{"text", "Lo"}, {"extrudeDepth", 1.0}, {"sideProfile", "convex"}, {"sideWidth", 0.1}, {"backCap", true}});
+    const std::string mesh = r[0], text = r[1];
+    CHECK(openEdges(*meshOf(mesh)) == 0);
+    run("select", {{"args", {mesh}}});
+    run("addModifier", {{"args", {mesh}}, {"kind", "mirror"}});
+    const double one = meshOf(mesh)->numFaces();
+    run("setAttr", {{"args", {text + ".text", "Lola"}}});
+    const double longer = meshOf(mesh)->numFaces();
+    CHECK(longer > one);
+
+    // Moving a point by hand bakes the text in, so later text no longer reaches the mesh; undo makes it live again.
+    run("selectComponents", {{"args", {mesh}}, {"vertices", json::array({0})}});
+    run("moveComponents", {{"by", {0.0, 1.0, 0.0}}});
+    run("setAttr", {{"args", {text + ".text", "L"}}});
+    CHECK(meshOf(mesh)->numFaces() == longer);
+    run("undo");
+    run("undo");
+    run("setAttr", {{"args", {text + ".text", "L"}}});
+    CHECK(meshOf(mesh)->numFaces() < longer);
+}
+
 TEST_CASE("bevelPlus sits on the curve's transform and extrudes out of the text's front")
 {
     run("newScene");
