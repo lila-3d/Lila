@@ -307,9 +307,17 @@ void copyHistory(Graph& g, NodeId srcMesh, NodeId dstMesh, std::unordered_map<No
                 if (!(defs[i].flags & AttrInput))
                     continue;
                 else if (defs[i].flags & AttrArray)
-                    g.copyElements(up->id(), copy->id(), i, false);
-                else if (!g.source({up->id(), i, -1}))
+                    g.copyElements(up->id(), copy->id(), i, true);
+                else if (const auto from = g.source({up->id(), i, -1}); !from)
                     g.setValue({copy->id(), i, -1}, up->value(i));
+                else if (defs[i].name != "inMesh")
+                {
+                    // A scene object a modifier works with, such as a split plane or a Boolean's cutter, serves the copy too.
+                    if (g.node(from->node)->type().dag)
+                        g.connect(*from, {copy->id(), i, -1});
+                    else
+                        g.setValue({copy->id(), i, -1}, up->value(i));
+                }
             copyId = copy->id();
             copies[up->id()] = copyId;
         }

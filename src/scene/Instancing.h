@@ -76,7 +76,8 @@ LILA_SCENE_API void connectReference(Graph& g, NodeId src, NodeId target);
 /**
  * Copies the non-DAG history feeding srcMesh (generator, modifiers, base source) onto dstMesh, or its stored base
  * when it has none, so dstMesh gets a live stack of its own. `copies` maps history nodes already copied, so upstream
- * nodes shared within one operation are copied once. A DAG node feeding the stack is shared, not copied.
+ * nodes shared within one operation are copied once. A DAG node feeding the stack or one of its modifiers (a split plane, a
+ * cutter) is shared, not copied.
  */
 LILA_SCENE_API void copyHistory(Graph& g, NodeId srcMesh, NodeId dstMesh, std::unordered_map<NodeId, NodeId>& copies);
 

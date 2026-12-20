@@ -1027,3 +1027,22 @@ TEST_CASE("pieces: a cap doesn't change how the walls beside it shade, so the cu
         CHECK(soft == 0);
     }
 }
+
+TEST_CASE("pieces: a duplicate stays split by the plane its source uses")
+{
+    run("newScene");
+    const std::string a = run("polyCube", {{"height", 100.0}, {"subdivisionsY", 4}})[0];
+    const std::string plane = run("splitPlane", {{"args", {a}}, {"height", 20.0}}).get<std::string>();
+    const std::string b = run("duplicate", {{"args", {a}}})[0];
+    auto split = [](const std::string& n) {
+        const geo::Mesh m = shownMesh(n);
+        const std::span<const int32_t> piece = m.faceAttrs().get<int32_t>("piece");
+        std::set<int32_t> out;
+        for (geo::Index f = 0; f < m.faceCapacity(); ++f)
+            if (m.faceValid(f) && f < piece.size())
+                out.insert(piece[f]);
+        return out.size();
+    };
+    CHECK(split(a) == 2);
+    CHECK(split(b) == 2);
+}
