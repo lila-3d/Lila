@@ -13,6 +13,7 @@
 #include "scene/Anim.h"
 #include "scene/ComponentPick.h"
 #include "scene/Graph.h"
+#include "scene/Instancing.h"
 #include "scene/Light.h"
 #include "scene/Materials.h"
 #include "scene/NodeBounds.h"
@@ -803,6 +804,19 @@ void setRandomPalette(RandomPalette palette)
 int randomSeed()
 {
     return PrefStore::get().value<int>("general", kRandomColorsSeed, 0);
+}
+
+bool randomByInstance()
+{
+    return PrefStore::get().value<bool>("general", kRandomColorsByInstance, false);
+}
+
+std::string randomColorName(const scene::Graph& g, const scene::Node& mesh, bool byInstance)
+{
+    if (byInstance)
+        if (const scene::Node* source = g.node(scene::instancing::root(g, mesh.id())))
+            return source->name();
+    return mesh.name();
 }
 
 glm::vec3 randomColor(std::string_view name, RandomPalette palette, int seed)

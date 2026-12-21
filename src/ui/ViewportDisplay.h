@@ -92,6 +92,8 @@ inline constexpr const char* kRandomColors = "/viewport/randomColors";
 inline constexpr const char* kRandomColorsPalette = "/viewport/randomColorsPalette";
 /** Reshuffles which colour each name gets. */
 inline constexpr const char* kRandomColorsSeed = "/viewport/randomColorsSeed";
+/** A mesh and its instances share one random colour, the one of the mesh they are instances of. */
+inline constexpr const char* kRandomColorsByInstance = "/viewport/randomColorsByInstance";
 inline constexpr const char* kExposure = "/viewport/exposure"; // stops
 inline constexpr const char* kGamma = "/viewport/gamma";
 inline constexpr const char* kToolbar = "/viewport/toolbar";
@@ -241,6 +243,9 @@ enum class RandomPalette
 LILA_UI_API RandomPalette randomPalette();
 LILA_UI_API void setRandomPalette(RandomPalette palette);
 LILA_UI_API int randomSeed();
+LILA_UI_API bool randomByInstance();
+/** The name a mesh's random colour comes from: its own, or with byInstance the name of the mesh it is an instance of. */
+LILA_UI_API std::string randomColorName(const scene::Graph& g, const scene::Node& mesh, bool byInstance);
 /** The bakeRandomColors command, and the seed saved with the scene (0 in a new one). */
 void registerRandomColors();
 /** A distinct linear colour for randomColors(), the same for the same name and seed in every session. */
