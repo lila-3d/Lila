@@ -18,12 +18,12 @@ namespace lila::retopo::detail
 {
 namespace
 {
-constexpr double kPi = glm::pi<double>();
+constexpr double kLayoutPi = glm::pi<double>();
 constexpr double kInf = 1e18;
 
 using Heap = std::priority_queue<std::pair<double, Index>, std::vector<std::pair<double, Index>>, std::greater<>>;
 
-bool logging() { return std::getenv("LILA_STAGE_LOG") != nullptr; }
+bool layoutLogging() { return std::getenv("LILA_STAGE_LOG") != nullptr; }
 
 /**
  * The directions a line can leave a point by, one per quarter turn: four on plain surface, as many as its edges at a pole,
@@ -521,10 +521,10 @@ private:
         for (size_t k = 0; k < z.ring.size(); ++k)
             if (mS.edgeFeature[mEdgeOf.at(edgeKey(v, z.ring[k]))])
                 creases.push_back(int(k));
-        constexpr double kQuarter = 0.5 * kPi;
+        constexpr double kQuarterTurn = 0.5 * kLayoutPi;
         if (creases.empty())
         {
-            const int n = mS.feature[v] == FeatureKind::Corner ? std::clamp(int(std::lround(z.total / kQuarter)), 1, 8) : 4;
+            const int n = mS.feature[v] == FeatureKind::Corner ? std::clamp(int(std::lround(z.total / kQuarterTurn)), 1, 8) : 4;
             const double a = angleOf(v, mQ[v]);
             for (int k = 0; k < n; ++k)
                 z.angle.push_back(std::fmod(a + z.total * k / n, z.total));
@@ -543,17 +543,17 @@ private:
         for (size_t k = 0; k < nc; ++k)
         {
             span[k] = k + 1 < nc ? z.ringAngle[creases[k + 1]] - z.ringAngle[creases[k]] : z.total - z.ringAngle[creases[k]] + z.ringAngle[creases[0]];
-            quarters[k] = line ? 2 : std::max(1, int(std::lround(span[k] / kQuarter)));
+            quarters[k] = line ? 2 : std::max(1, int(std::lround(span[k] / kQuarterTurn)));
             sum += quarters[k];
         }
-        const int want = std::max(int(nc), int(std::lround(z.total / kQuarter)));
+        const int want = std::max(int(nc), int(std::lround(z.total / kQuarterTurn)));
         while (!line && sum != want)
         {
             int pick = -1;
             double worst = -kInf;
             for (size_t k = 0; k < nc; ++k)
             {
-                const double off = (quarters[k] - span[k] / kQuarter) * (sum > want ? 1.0 : -1.0);
+                const double off = (quarters[k] - span[k] / kQuarterTurn) * (sum > want ? 1.0 : -1.0);
                 if ((sum < want || quarters[k] > 1) && off > worst)
                 {
                     worst = off;
@@ -1238,12 +1238,12 @@ std::vector<glm::dvec3> poleDirections(const Surface& s, const std::vector<glm::
     std::vector<double> miss(kSamples);
     for (int i = 0; i < kSamples; ++i)
     {
-        const double phi = 2.0 * kPi * i / kSamples;
+        const double phi = 2.0 * kLayoutPi * i / kSamples;
         const glm::dvec3 ex = b1 * e1 + b2 * e2 + radius * (std::cos(phi) * u + std::sin(phi) * w);
         const double p1 = glm::dot(ex, e1), p2 = glm::dot(ex, e2);
         const double c1 = (d22 * p1 - d12 * p2) / den, c2 = (d11 * p2 - d12 * p1) / den;
         const std::complex<double> here = (1.0 - c1 - c2) * z[0] + c1 * z[1] + c2 * z[2];
-        miss[i] = std::abs(std::remainder(std::arg(here) - 4.0 * phi, 2.0 * kPi));
+        miss[i] = std::abs(std::remainder(std::arg(here) - 4.0 * phi, 2.0 * kLayoutPi));
     }
     std::vector<std::pair<double, int>> minima;
     for (int i = 0; i < kSamples; ++i)
@@ -1253,10 +1253,10 @@ std::vector<glm::dvec3> poleDirections(const Surface& s, const std::vector<glm::
     std::vector<double> taken;
     for (const auto& [m, i] : minima)
     {
-        const double phi = 2.0 * kPi * i / kSamples;
+        const double phi = 2.0 * kLayoutPi * i / kSamples;
         bool clear = int(taken.size()) < count;
         for (double o : taken)
-            clear = clear && std::abs(std::remainder(phi - o, 2.0 * kPi)) > kPi / count;
+            clear = clear && std::abs(std::remainder(phi - o, 2.0 * kLayoutPi)) > kLayoutPi / count;
         if (clear)
             taken.push_back(phi);
     }
@@ -1266,7 +1266,7 @@ std::vector<glm::dvec3> poleDirections(const Surface& s, const std::vector<glm::
         const double first = taken.empty() ? 0.0 : taken.front();
         taken.clear();
         for (int k = 0; k < count; ++k)
-            taken.push_back(first + 2.0 * kPi * k / count);
+            taken.push_back(first + 2.0 * kLayoutPi * k / count);
     }
     std::vector<glm::dvec3> out;
     for (double phi : taken)
@@ -1806,7 +1806,7 @@ PatchLayout layOutPatches(const Surface& s, const std::vector<glm::dvec3>& field
 
     const auto began = std::chrono::steady_clock::now();
     auto lap = [&](const char* what) {
-        if (logging())
+        if (layoutLogging())
             std::fprintf(stderr, "layout: %.2fs after %s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count(), what);
     };
     PatchLayout out;
@@ -1900,7 +1900,7 @@ PatchLayout layOutPatches(const Surface& s, const std::vector<glm::dvec3>& field
         g = buildCells(s, size, o);
         const std::vector<uint8_t> bad = brokenCells(s, g, o);
         const int count = int(std::count(bad.begin(), bad.end(), uint8_t(1)));
-        if (logging())
+        if (layoutLogging())
             std::fprintf(stderr, "layout: round %d, %d cells, %d not discs\n", round, g.cells, count);
         // A corner turning inwards can't be filled: a line leaves it, now that the others are there to end on.
         const std::vector<std::vector<int>> inward = inwardCorners(g);
@@ -1927,7 +1927,7 @@ PatchLayout layOutPatches(const Surface& s, const std::vector<glm::dvec3>& field
         }
         if (round == 16)
         {
-            if (logging())
+            if (layoutLogging())
                 for (int c = 0; c < g.cells; ++c)
                     if (bad[c])
                     {
@@ -1993,7 +1993,7 @@ PatchLayout layOutPatches(const Surface& s, const std::vector<glm::dvec3>& field
         idle = joiner.total() > 0.995 * before ? idle + 1 : 0;
     }
     lap("retries");
-    if (logging())
+    if (layoutLogging())
     {
         int inward = 0;
         std::array<int, 9> byCorners{};
