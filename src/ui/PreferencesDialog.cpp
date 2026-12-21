@@ -1264,7 +1264,11 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         toggleField(viewport, "Right-drag dollies", "/viewport/viewCube/rightDrag", true);
         sectionHeader(viewport, "Grid");
         toggleField(viewport, "Show grid", vd::kGrid, true);
-        numberField(viewport, "Spacing (cm)", "/grid/spacing", 10.0, 0.1, 10000.0, 1.0, 1);
+        numberField(viewport, "Spacing (cm)", vd::kGridSpacing, vd::kDefaultGridSpacing, 0.1, 10000.0, 1.0, 1);
+        choiceField(viewport, "Adaptive grid", vd::kGridAdaptive, {{"Off", "off"}, {"Orthographic views", "ortho"}, {"All views", "all"}}, vd::kDefaultGridAdaptive);
+        pageTip(viewport, "The grid gets finer as you zoom in and coarser as you zoom out.");
+        toggleField(viewport, "Snap to adaptive grid", vd::kGridSnapAdaptive, true);
+        pageTip(viewport, "When off, grid snapping always uses Spacing.");
         sectionHeader(viewport, "Display");
         toggleField(viewport, "Poly count", "/viewport/polyCount", true);
         toggleField(viewport, "Panel toolbar", vd::kToolbar, true);

@@ -54,6 +54,14 @@ inline constexpr const char* kThirds = "/viewport/thirds";
 /** The scene's post process grading, bloom and lens effects in viewports (its tonemapper and exposure always apply). */
 inline constexpr const char* kPostEffects = "/viewport/post/effects";
 inline constexpr const char* kGrid = "/viewport/grid";
+/** The grid's spacing, cm. */
+inline constexpr const char* kGridSpacing = "/grid/spacing";
+inline constexpr double kDefaultGridSpacing = 10.0;
+/** Which views draw the grid at a tenth, ten times and so on of its spacing as they zoom: "off", "ortho" or "all". */
+inline constexpr const char* kGridAdaptive = "/grid/adaptive";
+inline constexpr const char* kDefaultGridAdaptive = "ortho";
+/** Whether grid snapping uses the spacing the view draws, or always kGridSpacing. */
+inline constexpr const char* kGridSnapAdaptive = "/grid/snapAdaptive";
 inline constexpr const char* kBackfaceCulling = "/viewport/backfaceCulling";
 inline constexpr const char* kXray = "/viewport/xray";
 inline constexpr const char* kLighting = "/viewport/lighting"; // "environment", "studio", "sculpt" or "flat"
@@ -197,6 +205,17 @@ LILA_UI_API glm::vec3 layerTint(const glm::vec3& linear);
 LILA_UI_API glm::vec3 axisColor(int axis);
 /** Key ticks on the time slider, the theme's keyTick (Monotone: Maya's red). sRGB 0..1. */
 LILA_UI_API glm::vec3 keyTickColor();
+
+/** kGridSpacing, cm. */
+LILA_UI_API double gridSpacing();
+struct GridSteps
+{
+    double drawn = kDefaultGridSpacing, snap = kDefaultGridSpacing;
+};
+/** The grid spacing a view that many cm wide draws, and the one grid snapping uses in it. */
+LILA_UI_API GridSteps gridSteps(bool ortho, double viewWidth);
+/** The spacing grid snapping uses in a view, cm. */
+LILA_UI_API double gridSnapStep(const ViewInfo& view);
 
 /** Copies the prefs above onto a frame. */
 LILA_UI_API void apply(render::FrameState& s);
