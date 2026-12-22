@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <set>
@@ -659,13 +660,23 @@ public:
                 mTrisAt[v].push_back(f);
     }
 
+    /** How good a layout's quads are. */
+    struct Quality
+    {
+        double cost = std::numeric_limits<double>::infinity(); // what is wrong with them, per quad; infinite when not laid
+        double irregular = 0.0;                                // poles, those on a half's cut as half each
+        int folded = 0;
+        bool laid() const { return std::isfinite(cost); }
+    };
+
     /** Lays the quads; false with error() set when it can't. */
     bool run();
     const std::string& error() const { return mError; }
-    /** What is wrong with the quads, per quad asked for; lower is better. */
-    double cost() const;
+    Quality quality() const;
     geo::Mesh mesh() const;
     int patches() const { return mPatches; }
+    /** Patches left with two corners. */
+    int lenses() const { return mLenses; }
 
 private:
     bool layOut();
@@ -677,10 +688,10 @@ private:
     /** Counts laid again for smaller or larger quads until the faces come to the count asked for; returns the scale kept. */
     double fitCount();
     double countMiss() const { return std::abs(std::log(double(mFaces.size()) / double(mIn.targetFaces))); }
-    auto state() { return std::tie(mPoints, mFaces, mCreasePairs, mPointSheet, mFaceSheet, mPlaces, mSheets, mTrisOf, mPatches, mArcs, mLoops, mFine.size); }
+    auto state() { return std::tie(mPoints, mFaces, mCreasePairs, mPointSheet, mFaceSheet, mPlaces, mSheets, mTrisOf, mPatches, mLenses, mArcs, mLoops, mFine.size); }
     auto keep() const
     {
-        return std::make_tuple(mPoints, mFaces, mCreasePairs, mPointSheet, mFaceSheet, mPlaces, mSheets, mTrisOf, mPatches, mArcs, mLoops, mFine.size);
+        return std::make_tuple(mPoints, mFaces, mCreasePairs, mPointSheet, mFaceSheet, mPlaces, mSheets, mTrisOf, mPatches, mLenses, mArcs, mLoops, mFine.size);
     }
 
     const PatchRemeshInput& mIn;
@@ -690,7 +701,7 @@ private:
     std::vector<std::vector<Index>> mTrisAt; // per point
     // The layout: each patch's triangles, the arcs between patches, and each patch's border as arcs.
     std::vector<std::vector<Index>> mTrisOf;
-    int mPatches = 0;
+    int mPatches = 0, mLenses = 0;
     std::vector<Arc> mArcs;
     std::vector<PatchLoop> mLoops;
     // The surface cut along the creases the layout kept.
@@ -727,6 +738,7 @@ bool PatchMesher::layOut()
         std::fprintf(stderr, "patches: laid out as %zu patches, %zu lines\n", chosen.borders.size(), chosen.lines.size());
     const std::vector<int> patchOf = std::move(chosen.patchOf);
     mPatches = int(chosen.borders.size());
+    mLenses = chosen.lenses;
     mTrisOf.assign(mPatches, {});
     for (Index f = 0; f < Index(patchOf.size()); ++f)
         if (patchOf[f] >= 0)
@@ -1296,10 +1308,11 @@ bool PatchMesher::run()
     return true;
 }
 
-double PatchMesher::cost() const
+PatchMesher::Quality PatchMesher::quality() const
 {
     std::vector<int> valence(mPoints.size(), 0);
     double sum = 0.0;
+    int folded = 0;
     // A half's points on its cut have as many faces again across it. A quad with two edges there would lie on its own
     // mirror image, as would an edge from cut to cut.
     std::vector<uint8_t> onRim(mPoints.size(), 0);
@@ -1334,6 +1347,7 @@ double PatchMesher::cost() const
             worst = std::min(worst, glm::dot(n, glm::cross(a, b)) / std::max(glm::length(a) * glm::length(b), 1e-300));
         }
         const double u = side[0] + side[2], v = side[1] + side[3], aspect = std::max(u, v) / std::max(std::min(u, v), 1e-300);
+        folded += worst < 0.0;
         // Leaning corners, folded ones far more, and stretch.
         sum += (1.0 - worst) + (worst < 0.05 ? 6.0 : 0.0) + 0.15 * std::log(std::min(aspect, 50.0));
     }
@@ -1348,7 +1362,7 @@ double PatchMesher::cost() const
     const double faces = std::max<double>(1.0, double(mFaces.size()));
     // A pole counts the more the denser the quads: it stands out among even rows, and fewer of them are needed.
     sum += std::max(1.0, std::sqrt((mIn.halfAxis >= 0 ? 2.0 : 1.0) * faces / 1000.0)) * irregular;
-    return sum / faces + (mIn.targetFaces > 0 ? 1.0 * std::max(0.0, countMiss() - 0.05) : 0.0);
+    return {sum / faces + (mIn.targetFaces > 0 ? 1.0 * std::max(0.0, countMiss() - 0.05) : 0.0), irregular, folded};
 }
 
 geo::Mesh PatchMesher::mesh() const
@@ -1434,28 +1448,44 @@ PatchRemeshResult patchRemesh(const PatchRemeshInput& in)
     // laid side by side and the one with the best quads kept. The dearer poles suit dense parts: unequal sides stretch
     // more quads there, for the same pole.
     constexpr std::array<LayoutChoice, 8> kChoices{{{1.2, 7}, {2.0, 7}, {3.0, 7}, {1.2, 21}, {2.0, 21}, {3.0, 21}, {6.0, 7}, {12.0, 7}}};
-    std::vector<std::unique_ptr<PatchMesher>> tried(kChoices.size());
-    std::vector<uint8_t> laid(kChoices.size(), 0);
+    std::vector<LayoutChoice> choices(kChoices.begin(), kChoices.end());
+    std::vector<std::unique_ptr<PatchMesher>> tried;
+    std::vector<PatchMesher::Quality> laid;
     const Budget* budget = Budget::current();
-    tbb::parallel_for(size_t(0), kChoices.size(), [&](size_t i) {
-        const Budget onWorker(budget);
-        tried[i] = std::make_unique<PatchMesher>(in, fine, kChoices[i]);
-        laid[i] = tried[i]->run();
-    });
-    int best = -1;
-    double least = 0.0;
-    for (size_t i = 0; i < tried.size(); ++i)
-    {
-        const double cost = laid[i] ? tried[i]->cost() : 0.0;
-        if (logging())
-            std::fprintf(stderr, "patches: choice %zu: %s, cost %.3f\n", i, laid[i] ? "laid" : tried[i]->error().c_str(), cost);
-        if (laid[i] && (best < 0 || cost < least))
+    auto layNew = [&]() {
+        const size_t from = tried.size();
+        tried.resize(choices.size());
+        laid.resize(choices.size());
+        tbb::parallel_for(from, choices.size(), [&](size_t i) {
+            const Budget onWorker(budget);
+            tried[i] = std::make_unique<PatchMesher>(in, fine, choices[i]);
+            if (tried[i]->run())
+                laid[i] = tried[i]->quality();
+        });
+        for (size_t i = from; logging() && i < choices.size(); ++i)
+            std::fprintf(stderr, "patches: choice %zu: %s, cost %.3f, %.1f poles, %d folded\n", i, laid[i].laid() ? "laid" : tried[i]->error().c_str(),
+                         laid[i].cost, laid[i].irregular, laid[i].folded);
+    };
+    layNew();
+    auto cheaper = [](const PatchMesher::Quality& a, const PatchMesher::Quality& b) { return a.cost < b.cost; };
+    size_t best = size_t(std::min_element(laid.begin(), laid.end(), cheaper) - laid.begin());
+    // Layouts with many two-cornered patches again with grids in them: rows straight through instead of tight pairs of poles.
+    // Whether that suits the patches round them shows only once it is laid, and it has to be clearly better with no more
+    // poles: it moves corners onto smooth curves.
+    constexpr int kOneIn = 40;
+    constexpr double kClearly = 0.85;
+    for (size_t i = 0; i < kChoices.size(); ++i)
+        if (laid[i].laid() && kOneIn * tried[i]->lenses() >= tried[i]->patches())
         {
-            best = int(i);
-            least = cost;
+            choices.push_back(choices[i]);
+            choices.back().gridLenses = true;
         }
-    }
-    if (best < 0)
+    layNew();
+    const PatchMesher::Quality plain = laid[best];
+    for (size_t i = kChoices.size(); i < laid.size(); ++i)
+        if (laid[i].cost < kClearly * plain.cost && laid[i].cost < laid[best].cost && laid[i].irregular <= plain.irregular)
+            best = i;
+    if (!laid[best].laid())
     {
         out.error = tried.front()->error();
         return out;

@@ -18,6 +18,11 @@ struct LayoutChoice
     /** What it costs, in poles, for a patch's opposite sides to differ by a quad; higher stretches quads sooner. */
     double mismatch = 1.2;
     uint64_t seed = 7;
+    /**
+     * Every patch with two corners gets two more, making a grid of it. Otherwise only those with sides over two quads and
+     * a node half way along each do, and the rest are filled round a pair of poles.
+     */
+    bool gridLenses = false;
 };
 
 struct PatchLayout
@@ -40,6 +45,8 @@ struct PatchLayout
     std::vector<int> patchOf; // per working triangle; -1 on a cover
     std::vector<Line> lines;
     std::vector<Border> borders; // per patch
+    /** Patches left with two corners that LayoutChoice::gridLenses would make grids of. */
+    int lenses = 0;
     std::string error;
     /** With an error: crease edges the layout might work without. */
     std::vector<Index> blocking;

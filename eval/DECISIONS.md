@@ -359,3 +359,26 @@ The greedy motorcycle layout and its repair rounds are gone. The disc's stretche
 - The scalloped ring holds 87 of the bad quads: its grooves fade out in the source and one gap is a tenth of a quad wide.
 - Two-cornered patches with sides under two quads still fill round a tight pair of poles. Making grids of them (0.5 instead of 2) was no better overall.
 - Mirrored results still follow the flow; patches can't mirror.
+
+# Quad Remesh: mirrored patches and two-cornered patches (main, 2026-12-23)
+
+## Mirrored hard surface
+
+- The positive half is laid out with the symmetry plane as a border, then mirrored and welded. The cut is closed with covers (a cone per border loop) so the rest of the layout still works on a closed surface. Curves meet the cut at right angles because its points count as straight for the surface side. Covers get no quads.
+- Lines that lie on the cut belong to one patch only, so the edge counts let a walk leave the surface there and come back (`outside()` in `PatchCounts.cpp`). A line from cut to cut gets at least two edges, because one edge would lie on its own mirror image.
+- Points on the cut are pinned to the plane, so the middle is one straight loop and the result is exactly symmetric.
+- In an assembly, parts clear of the plane are laid out once and mirrored. Parts that cross it are mirrored themselves.
+- Method Patches with Symmetry Auto mirrors a symmetric mesh. It used to turn symmetry off.
+
+## Tight pairs of poles
+
+- Each of the eight layouts with two corners on at least one patch in 40 is laid again with those patches as grids (`LayoutChoice::gridLenses`, `cornersOnLens`). The grid is taken only when it costs 15% less than the best plain layout and has no more poles.
+- Corners are placed half way along each side, or both on the longer side when it is much the longer. Lowering the length limit alone changed nothing on the bolts, because no node lies near the middle of such short sides.
+- At a 10% margin one bolt of the transmission switched and added poles overall. At 15% the transmission is unchanged.
+
+## The scalloped ring: tried, not in
+
+- Its folds come from strips 0.15 to 0.25 of a quad wide between creases. `evenQuads` has converged: ten times the rounds, a softer edge measured per quad, slides limited along the crease only, and a wide search for each folded quad's points all left 80 to 110 folds. Twenty more seeds left 76 at best at a similar cost.
+- Letting creases go within 0.25 quads instead of 0.15 on parts where over 1% of quads fold clears about half: 117 to 62 on the ring at 4484 faces, corners under 0.3 from 35% to 21%, and a torn rim closed. The transmission then holds 72.5% with 40 turned and takes about 30% longer, so it stays out.
+- Doing that only near the folds was worse than doing it on the whole part.
+- About one fold in ten is a point that slipped round the end of a groove onto the other side of its crease, since both sides are one sheet there.
