@@ -27,6 +27,8 @@ struct PatchLayout
     {
         std::vector<Index> points;
         bool crease = false;
+        /** Runs along the cut a half was closed over at; a crease too. */
+        bool rim = false;
     };
     /** A patch's border with the patch on its left: lines (reversed ones marked), and whether a corner follows each. */
     struct Border
@@ -35,7 +37,7 @@ struct PatchLayout
         std::vector<uint8_t> cornerAfter;
     };
 
-    std::vector<int> patchOf; // per working triangle
+    std::vector<int> patchOf; // per working triangle; -1 on a cover
     std::vector<Line> lines;
     std::vector<Border> borders; // per patch
     std::string error;
@@ -48,6 +50,9 @@ struct PatchLayout
  * Lays curves along the cross field from every pole and concave crease corner, all crossing freely, then chooses which
  * of the cells between them to join so that the patches together cost the fewest poles and the least stretch, after
  * Reliable Feature-Line Driven Quad-Remeshing (Pietroni et al. 2021). s must be closed; size is the quad size per point.
+ * A half to be mirrored comes closed by covers over its cut: cover marks their triangles (empty for none). Nothing is laid
+ * on them, and lines meet the cut squarely, so they run straight on into the mirror image.
  */
-PatchLayout layOutPatches(const Surface& s, const std::vector<glm::dvec3>& field, const std::vector<double>& size, const LayoutChoice& choice);
+PatchLayout layOutPatches(const Surface& s, const std::vector<glm::dvec3>& field, const std::vector<double>& size, const std::vector<uint8_t>& cover,
+                          const LayoutChoice& choice);
 } // namespace lila::retopo::detail

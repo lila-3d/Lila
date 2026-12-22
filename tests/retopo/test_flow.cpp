@@ -8,12 +8,14 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <string>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
 #include <sstream>
 
 using namespace lila;
@@ -127,7 +129,6 @@ TEST_CASE("the remesh method picks patches or the flow")
     SUBCASE("patches are laid when asked for")
     {
         o.method = retopo::RemeshMethod::Patches;
-        o.autoSymmetry = true;
         const retopo::QuadRemeshResult r = retopo::quadRemesh(disc, o);
         REQUIRE(r.ok());
         CHECK(r.layout == "patches");
@@ -144,12 +145,10 @@ TEST_CASE("the remesh method picks patches or the flow")
     SUBCASE("patches say why when they give way to the flow")
     {
         o.method = retopo::RemeshMethod::Patches;
-        o.symmetryAxis = 0;
-        const retopo::QuadRemeshResult r = retopo::quadRemesh(disc, o);
+        const retopo::QuadRemeshResult r = retopo::quadRemesh(geo::makePlane({.width = 20.0, .depth = 20.0, .subdivX = 8, .subdivZ = 8}), o);
         REQUIRE(r.ok());
         CHECK(r.layout != "patches");
-        REQUIRE(!r.notes.empty());
-        CHECK(r.notes.front().find("can't mirror") != std::string::npos);
+        CHECK(!r.notes.empty());
     }
 }
 
@@ -251,6 +250,22 @@ TEST_CASE("a torus, with no poles, comes out as a clean grid")
     CHECK(r.metrics.irregular == 0);
 }
 
+namespace
+{
+/** Points whose mirror image across the axis isn't a point. */
+int pointsWithNoImage(const geo::Mesh& m, int axis)
+{
+    std::vector<glm::dvec3> pts;
+    for (geo::Index p = 0; p < m.pointCapacity(); ++p)
+        if (m.pointValid(p))
+            pts.push_back(m.position(p));
+    return int(std::count_if(pts.begin(), pts.end(), [&](glm::dvec3 p) {
+        p[axis] = -p[axis];
+        return std::none_of(pts.begin(), pts.end(), [&](const glm::dvec3& q) { return glm::distance(p, q) < 1e-6; });
+    }));
+}
+} // namespace
+
 TEST_CASE("a symmetric remesh mirrors its half with one straight loop down the middle")
 {
     geo::Mesh m = geo::makeSphere({.radius = 50.0, .subdivAxis = 48, .subdivHeight = 48});
@@ -258,24 +273,60 @@ TEST_CASE("a symmetric remesh mirrors its half with one straight loop down the m
     REQUIRE(r.ok());
     MESSAGE(r.metrics.summary());
     CHECK(r.defects == 0);
-    // Every point's mirror image is a point.
-    std::vector<glm::dvec3> pts;
-    for (geo::Index p = 0; p < r.mesh.pointCapacity(); ++p)
-        if (r.mesh.pointValid(p))
-            pts.push_back(r.mesh.position(p));
-    int unmatched = 0;
-    for (const glm::dvec3& p : pts)
-    {
-        bool found = false;
-        for (const glm::dvec3& q : pts)
-            if (glm::distance(q, glm::dvec3(-p.x, p.y, p.z)) < 1e-6)
+    CHECK(pointsWithNoImage(r.mesh, 0) == 0);
+}
+
+TEST_CASE("mirrored hard surface patches match exactly and meet in one loop")
+{
+    retopo::QuadRemeshOptions o;
+    o.targetFaces = 1500;
+    o.sharpAngle = 30.0;
+    o.method = retopo::RemeshMethod::Patches;
+    auto check = [](const retopo::QuadRemeshResult& r, int axis) {
+        REQUIRE(r.ok());
+        MESSAGE(r.metrics.summary());
+        CHECK(r.layout == "patches");
+        CHECK(r.symmetryAxis == axis);
+        CHECK(r.defects == 0);
+        CHECK(pointsWithNoImage(r.mesh, axis) == 0);
+        // The plane is crossed by whole edges only, two at each of its points.
+        std::map<geo::Index, int> onPlane;
+        int crossing = 0;
+        for (geo::Index e = 0; e < r.mesh.edgeCapacity(); ++e)
+        {
+            if (!r.mesh.edgeValid(e))
+                continue;
+            const geo::Index a = r.mesh.edgePoint(e, 0), b = r.mesh.edgePoint(e, 1);
+            const double x = r.mesh.position(a)[axis], y = r.mesh.position(b)[axis];
+            crossing += x * y < 0.0;
+            if (x == 0.0 && y == 0.0)
             {
-                found = true;
-                break;
+                ++onPlane[a];
+                ++onPlane[b];
             }
-        unmatched += !found;
+        }
+        CHECK(crossing == 0);
+        CHECK(!onPlane.empty());
+        for (const auto& [p, edges] : onPlane)
+            CHECK(edges == 2);
+    };
+    SUBCASE("a drilled plate, its middle hole cut in half")
+    {
+        o.symmetryAxis = 0;
+        check(retopo::quadRemesh(drilledPlate(), o), 0);
     }
-    CHECK(unmatched == 0);
+    SUBCASE("a stepped disc")
+    {
+        o.symmetryAxis = 2;
+        check(retopo::quadRemesh(steppedDisc(), o), 2);
+    }
+    SUBCASE("automatic symmetry")
+    {
+        o.autoSymmetry = true;
+        const retopo::QuadRemeshResult r = retopo::quadRemesh(drilledPlate(), o);
+        REQUIRE(r.symmetryAxis >= 0);
+        check(r, r.symmetryAxis);
+    }
 }
 
 TEST_CASE("zz flow corpus timing" * doctest::skip())

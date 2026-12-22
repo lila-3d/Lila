@@ -46,14 +46,82 @@ struct FineSurface
     Surface s;
     std::vector<double> size;
     std::vector<glm::dvec3> q;
+    /** Per triangle, whether it is in a cover closing the cut of a half; empty for a whole shape. */
+    std::vector<uint8_t> cover;
+
+    bool covered(Index t) const { return !cover.empty() && cover[t]; }
+    /** Whether an edge lies along the cut. */
+    bool onRim(Index e) const { return !cover.empty() && s.edgeTriCount[e] == 2 && cover[s.edgeTris[e][0]] != cover[s.edgeTris[e][1]]; }
 };
 
 /**
+ * Closes the open border of a half with a cone over each loop, its tip far out on the other side of the plane: seen from
+ * the border, the cone runs straight on like the mirror image does, so normals and angles there come out as the whole
+ * shape's. False when the border touches itself.
+ */
+bool coverCut(FineSurface& f, int axis)
+{
+    Surface& s = f.s;
+    std::unordered_set<uint64_t> ways;
+    for (const auto& t : s.tris)
+        for (int k = 0; k < 3; ++k)
+            ways.insert((uint64_t(t[k]) << 32) | t[(k + 1) % 3]);
+    std::map<Index, Index> next;
+    for (const auto& t : s.tris)
+        for (int k = 0; k < 3; ++k)
+            if (const Index a = t[k], b = t[(k + 1) % 3]; !ways.contains((uint64_t(b) << 32) | a) && !next.emplace(a, b).second)
+                return false;
+    glm::dvec3 lo(1e300), hi(-1e300);
+    for (const glm::dvec3& p : s.pos)
+    {
+        lo = glm::min(lo, p);
+        hi = glm::max(hi, p);
+    }
+    const double away = 100.0 * glm::length(hi - lo);
+    f.cover.assign(s.tris.size(), 0);
+    std::unordered_set<Index> done;
+    for (const auto& [first, unused] : next)
+    {
+        if (done.contains(first))
+            continue;
+        std::vector<Index> loop;
+        for (Index at = first; done.insert(at).second; at = next.at(at))
+        {
+            loop.push_back(at);
+            if (!next.contains(next.at(at)))
+                return false;
+        }
+        const Index tip = Index(s.pos.size());
+        glm::dvec3 middle(0.0);
+        double size = 0.0;
+        for (Index v : loop)
+        {
+            middle += s.pos[v] / double(loop.size());
+            size += f.size[v] / double(loop.size());
+        }
+        middle[axis] = -away;
+        s.pos.push_back(middle);
+        s.density.push_back(1.0f);
+        f.size.push_back(size);
+        f.q.push_back(glm::dvec3(axis == 1, axis == 2, axis == 0));
+        for (size_t k = 0; k < loop.size(); ++k)
+        {
+            const Index a = loop[k], b = loop[(k + 1) % loop.size()];
+            s.tris.push_back({b, a, tip});
+            f.cover.push_back(1);
+            s.hard.insert(edgeKey(a, b));
+        }
+    }
+    return true;
+}
+
+/**
  * Splits every triangle in four, levels times. Midpoints of soft edges land on the source surface; crease midpoints stay
- * on their edge, so creases keep their runs. Sizes are averaged and the field matched across each edge.
+ * on their edge, so creases keep their runs. Sizes are averaged and the field matched across each edge. The border of a
+ * half stays on its plane, across halfAxis.
  */
 FineSurface refineForLayout(const Surface& iso, const std::vector<double>& size, const std::vector<glm::dvec3>& q, const geo::MeshBvh& bvh,
-                            int levels)
+                            int levels, int halfAxis)
 {
     FineSurface f;
     f.s.pos = iso.pos;
@@ -64,6 +132,10 @@ FineSurface refineForLayout(const Surface& iso, const std::vector<double>& size,
     f.s.density.resize(iso.pos.size(), 1.0f);
     f.size = size;
     f.q = q;
+    std::unordered_set<uint64_t> rim;
+    for (size_t e = 0; halfAxis >= 0 && e < iso.edges.size(); ++e)
+        if (iso.edgeTriCount[e] == 1)
+            rim.insert(edgeKey(iso.edges[e][0], iso.edges[e][1]));
     for (int level = 0; level < levels; ++level)
     {
         Surface& s = f.s;
@@ -83,12 +155,17 @@ FineSurface refineForLayout(const Surface& iso, const std::vector<double>& size,
                 if (fresh)
                 {
                     glm::dvec3 p = 0.5 * (s.pos[a] + s.pos[b]);
-                    const bool crease = s.hard.contains(key);
+                    const bool crease = s.hard.contains(key), cut = rim.contains(key);
                     if (!crease)
                     {
                         geo::BvhClosest c;
-                        if (bvh.closestPoint(p, c))
-                            p = c.point;
+                        for (int again = 0; again < (cut ? 3 : 1); ++again)
+                        {
+                            if (bvh.closestPoint(p, c))
+                                p = c.point;
+                            if (cut)
+                                p[halfAxis] = 0.0;
+                        }
                     }
                     s.pos.push_back(p);
                     s.density.push_back(0.5f * (s.density[a] + s.density[b]));
@@ -101,6 +178,11 @@ FineSurface refineForLayout(const Surface& iso, const std::vector<double>& size,
                         hard.insert(edgeKey(a, it->second));
                         hard.insert(edgeKey(it->second, b));
                     }
+                    if (cut)
+                    {
+                        rim.insert(edgeKey(a, it->second));
+                        rim.insert(edgeKey(it->second, b));
+                    }
                 }
                 m[k] = it->second;
             }
@@ -112,6 +194,8 @@ FineSurface refineForLayout(const Surface& iso, const std::vector<double>& size,
         s.tris = std::move(tris);
         s.hard = std::move(hard);
     }
+    if (halfAxis >= 0 && !coverCut(f, halfAxis))
+        f.cover.clear();
     f.s.buildTopology();
     f.s.buildGeometry();
     f.s.detectFeatures(-1.0, 75.0, 0.0);
@@ -302,10 +386,12 @@ std::pair<double, double> closestOnSegments(const glm::dvec3& p0, const glm::dve
 /**
  * Creases closer than a row of quads to a stronger one running alongside (a thread's ridges and roots, a stack of
  * chamfers) stop being creases: no row of quads fits between them. Runs are kept strongest first; a run goes when most
- * of it lies within ratio quads of a kept run, parallel to it. Returns how many edges went.
+ * of it lies within ratio quads of a kept run, parallel to it. Returns how many edges went. The cut of a half always stays.
  */
-int thinCreases(Surface& s, const std::vector<double>& size, double ratio)
+int thinCreases(FineSurface& f, double ratio)
 {
+    Surface& s = f.s;
+    const std::vector<double>& size = f.size;
     std::vector<int> degree(s.vertexCount(), 0);
     for (size_t e = 0; e < s.edges.size(); ++e)
         if (s.edgeFeature[e])
@@ -335,18 +421,18 @@ int thinCreases(Surface& s, const std::vector<double>& size, double ratio)
                     continue;
                 for (Index k = s.adjStart[v]; k < s.adjStart[v + 1]; ++k)
                 {
-                    const Index f = s.adjEdge[k];
-                    if (s.edgeFeature[f] && runOf[f] < 0)
+                    const Index o = s.adjEdge[k];
+                    if (s.edgeFeature[o] && runOf[o] < 0)
                     {
-                        runOf[f] = id;
-                        stack.push_back(f);
+                        runOf[o] = id;
+                        stack.push_back(o);
                     }
                 }
             }
         }
     }
     auto bend = [&](Index e) {
-        return s.edgeTriCount[e] == 2 ? 1.0 - glm::dot(s.triNormal[s.edgeTris[e][0]], s.triNormal[s.edgeTris[e][1]]) : 2.0;
+        return s.edgeTriCount[e] == 2 && !f.onRim(e) ? 1.0 - glm::dot(s.triNormal[s.edgeTris[e][0]], s.triNormal[s.edgeTris[e][1]]) : 2.0;
     };
     // Short runs that end in the open go last, and go when a kept one is within three times the distance: a broken piece
     // of a ring beside a whole one holds nothing.
@@ -389,9 +475,9 @@ int thinCreases(Surface& s, const std::vector<double>& size, double ratio)
                 for (int y = -1; y <= 1 && !hit; ++y)
                     for (int z = -1; z <= 1 && !hit; ++z)
                         if (const auto it = kept.find(key(c + glm::ivec3(x, y, z))); it != kept.end())
-                            for (Index f : it->second)
+                            for (Index o : it->second)
                             {
-                                const glm::dvec3 p = s.pos[s.edges[f][0]], q = s.pos[s.edges[f][1]];
+                                const glm::dvec3 p = s.pos[s.edges[o][0]], q = s.pos[s.edges[o][1]];
                                 if (std::abs(glm::dot(d, glm::normalize(q - p))) < std::cos(glm::radians(30.0)))
                                     continue;
                                 const auto [fa, fb] = closestOnSegments(a, b, p, q);
@@ -403,7 +489,7 @@ int thinCreases(Surface& s, const std::vector<double>& size, double ratio)
                             }
             near += hit ? len : 0.0;
         }
-        if (total > 0.0 && near > 0.6 * total)
+        if (total > 0.0 && near > 0.6 * total && !f.onRim(runs[r].front()))
         {
             for (Index e : runs[r])
                 s.edgeFeature[e] = 0;
@@ -430,8 +516,10 @@ int thinCreases(Surface& s, const std::vector<double>& size, double ratio)
  * neighbour it bends to least. Then points the clean-up left with two creases running nearly straight on are plain
  * crease points again. Returns how many pieces went.
  */
-int dissolveTinySheets(Surface& s, const std::vector<double>& size)
+int dissolveTinySheets(FineSurface& f)
 {
+    Surface& s = f.s;
+    const std::vector<double>& size = f.size;
     constexpr double kSmallest = 0.35;
     int gone = 0;
     for (int pass = 0; pass < 8; ++pass)
@@ -470,7 +558,7 @@ int dissolveTinySheets(Surface& s, const std::vector<double>& size)
         std::map<std::pair<int, int>, std::array<double, 2>> border;
         for (size_t e = 0; e < s.edges.size(); ++e)
         {
-            if (!s.edgeFeature[e] || s.edgeTriCount[e] != 2)
+            if (!s.edgeFeature[e] || s.edgeTriCount[e] != 2 || f.onRim(Index(e)))
                 continue;
             const int a = sheet[s.edgeTris[e][0]], b = sheet[s.edgeTris[e][1]];
             const double length = glm::distance(s.pos[s.edges[e][0]], s.pos[s.edges[e][1]]) / size[s.edges[e][0]];
@@ -503,7 +591,7 @@ int dissolveTinySheets(Surface& s, const std::vector<double>& size)
         if (join.empty())
             break;
         for (size_t e = 0; e < s.edges.size(); ++e)
-            if (s.edgeFeature[e] && s.edgeTriCount[e] == 2)
+            if (s.edgeFeature[e] && s.edgeTriCount[e] == 2 && !f.onRim(Index(e)))
             {
                 const int a = sheet[s.edgeTris[e][0]], b = sheet[s.edgeTris[e][1]];
                 if (join.contains({std::min(a, b), std::max(a, b)}))
@@ -541,6 +629,8 @@ struct Arc
     std::vector<Index> points;
     /** Runs along a crease. */
     bool crease = false;
+    /** Runs along the cut of a half, a crease as far as the layout goes. */
+    bool rim = false;
     /** Where the points lie once a curve's zigzag along the mesh edges is smoothed out; a crease's own positions. */
     std::vector<glm::dvec3> at;
     double length = 0.0;
@@ -617,7 +707,7 @@ bool PatchMesher::layOut()
 {
     const Surface& s = mFine.s;
     const std::vector<double>& size = mFine.size;
-    PatchLayout chosen = layOutPatches(s, mFine.q, size, mChoice);
+    PatchLayout chosen = layOutPatches(s, mFine.q, size, mFine.cover, mChoice);
     for (int round = 0; round < 3 && !chosen.ok() && !chosen.blocking.empty(); ++round)
     {
         if (logging())
@@ -625,8 +715,8 @@ bool PatchMesher::layOut()
         for (Index e : chosen.blocking)
             mFine.s.edgeFeature[e] = 0;
         pruneOpenCreases(mFine.s, mFine.size, 3.0);
-        dissolveTinySheets(mFine.s, mFine.size);
-        chosen = layOutPatches(s, mFine.q, size, mChoice);
+        dissolveTinySheets(mFine);
+        chosen = layOutPatches(s, mFine.q, size, mFine.cover, mChoice);
     }
     if (!chosen.ok())
     {
@@ -639,13 +729,15 @@ bool PatchMesher::layOut()
     mPatches = int(chosen.borders.size());
     mTrisOf.assign(mPatches, {});
     for (Index f = 0; f < Index(patchOf.size()); ++f)
-        mTrisOf[patchOf[f]].push_back(f);
+        if (patchOf[f] >= 0)
+            mTrisOf[patchOf[f]].push_back(f);
     mArcs.clear();
     for (PatchLayout::Line& line : chosen.lines)
     {
         Arc a;
         a.points = std::move(line.points);
         a.crease = line.crease;
+        a.rim = line.rim;
         for (Index p : a.points)
             a.at.push_back(s.pos[p]);
         // A curve's run zigzags along the mesh edges: smoothed on the surface, its ends held. Creases are exact.
@@ -678,6 +770,10 @@ void PatchMesher::countLines(double scale)
     std::unordered_map<Index, int> nodeOf;
     std::vector<Index> nodes;
     std::unordered_map<Index, int> creasesAt;
+    std::unordered_set<Index> onRim;
+    for (const Arc& arc : mArcs)
+        if (arc.rim)
+            onRim.insert({arc.points.front(), arc.points.back()});
     // Half of what a crease turns by at each point it runs straight through belongs to the arcs either side of it.
     auto bendAt = [&](Index v) {
         std::vector<Index> next;
@@ -716,6 +812,8 @@ void PatchMesher::countLines(double scale)
             creasesAt[v] += arc.crease;
         }
         lines[a].depth = 0.0;
+        // An edge straight from cut to cut would lie on its own mirror image.
+        lines[a].fewest = !arc.rim && onRim.contains(arc.points.front()) && onRim.contains(arc.points.back()) ? 2 : 1;
     }
     std::vector<char> fixedNode(nodes.size(), 0);
     for (size_t n = 0; n < nodes.size(); ++n)
@@ -1077,7 +1175,7 @@ bool PatchMesher::build(double scale)
                             mPointSheet.back() = mSheets->sheetOf(t);
         }
         arcPoints[a].push_back(pointOfNode(arc.points.back()));
-        if (arc.crease)
+        if (arc.crease && !arc.rim)
             for (size_t k = 0; k + 1 < arcPoints[a].size(); ++k)
                 mCreasePairs.push_back({arcPoints[a][k], arcPoints[a][k + 1]});
     }
@@ -1202,6 +1300,21 @@ double PatchMesher::cost() const
 {
     std::vector<int> valence(mPoints.size(), 0);
     double sum = 0.0;
+    // A half's points on its cut have as many faces again across it. A quad with two edges there would lie on its own
+    // mirror image, as would an edge from cut to cut.
+    std::vector<uint8_t> onRim(mPoints.size(), 0);
+    if (mIn.halfAxis >= 0)
+    {
+        std::map<std::pair<Index, Index>, int> uses;
+        for (const auto& q : mFaces)
+            for (size_t k = 0; k < q.size(); ++k)
+                ++uses[std::minmax(q[k], q[(k + 1) % q.size()])];
+        for (const auto& [e, n] : uses)
+            if (n == 1)
+                onRim[e.first] = onRim[e.second] = 1;
+        for (const auto& [e, n] : uses)
+            sum += n > 1 && onRim[e.first] && onRim[e.second] ? 50.0 : 0.0;
+    }
     for (size_t f = 0; f < mFaces.size(); ++f)
     {
         const std::vector<Index>& q = mFaces[f];
@@ -1224,12 +1337,17 @@ double PatchMesher::cost() const
         // Leaning corners, folded ones far more, and stretch.
         sum += (1.0 - worst) + (worst < 0.05 ? 6.0 : 0.0) + 0.15 * std::log(std::min(aspect, 50.0));
     }
-    int irregular = 0;
-    for (int n : valence)
-        irregular += n > 0 && n != 4;
+    // One on the cut is shared with the other half.
+    double irregular = 0.0;
+    for (size_t v = 0; v < valence.size(); ++v)
+    {
+        if (valence[v] > 0 && valence[v] != (onRim[v] ? 2 : 4))
+            irregular += onRim[v] ? 0.5 : 1.0;
+        sum += onRim[v] && valence[v] == 1 ? 50.0 : 0.0;
+    }
     const double faces = std::max<double>(1.0, double(mFaces.size()));
     // A pole counts the more the denser the quads: it stands out among even rows, and fewer of them are needed.
-    sum += std::max(1.0, std::sqrt(faces / 1000.0)) * irregular;
+    sum += std::max(1.0, std::sqrt((mIn.halfAxis >= 0 ? 2.0 : 1.0) * faces / 1000.0)) * irregular;
     return sum / faces + (mIn.targetFaces > 0 ? 1.0 * std::max(0.0, countMiss() - 0.05) : 0.0);
 }
 
@@ -1265,7 +1383,12 @@ PatchRemeshResult patchRemesh(const PatchRemeshInput& in)
     int levels = 0;
     while (levels < 2 && double(in.iso->tris.size()) * std::pow(4.0, levels) < 100000.0)
         ++levels;
-    FineSurface fine = refineForLayout(*in.iso, *in.size, coarseField, *in.bvh, levels);
+    FineSurface fine = refineForLayout(*in.iso, *in.size, coarseField, *in.bvh, levels, in.halfAxis);
+    if (in.halfAxis >= 0 && fine.cover.empty())
+    {
+        out.error = "the shape touches itself on the symmetry plane";
+        return out;
+    }
     // Sizes held near their median: patches don't need curvature's dense and sparse areas the way a flowing layout does,
     // and even quads are what a flat face wants. Density asked for by hand is kept.
     {
@@ -1282,6 +1405,8 @@ PatchRemeshResult patchRemesh(const PatchRemeshInput& in)
         double predicted = 0.0;
         for (size_t t = 0; t < fine.s.tris.size(); ++t)
         {
+            if (fine.covered(Index(t)))
+                continue;
             const auto& f = fine.s.tris[t];
             const double z = (fine.size[f[0]] + fine.size[f[1]] + fine.size[f[2]]) / 3.0;
             predicted += fine.s.triArea[t] / std::max(z * z, 1e-300);
@@ -1294,10 +1419,10 @@ PatchRemeshResult patchRemesh(const PatchRemeshInput& in)
     }
     // Creases running alongside a stronger one closer than this many quads let go.
     constexpr double kThin = 0.15;
-    const int thinned = thinCreases(fine.s, fine.size, kThin);
+    const int thinned = thinCreases(fine, kThin);
     const int gaps = closeCreaseGaps(fine.s, fine.size, 1.0);
     const int prunedCreases = pruneOpenCreases(fine.s, fine.size, 3.0);
-    const int tiny = dissolveTinySheets(fine.s, fine.size);
+    const int tiny = dissolveTinySheets(fine);
     if (tiny > 0)
         pruneOpenCreases(fine.s, fine.size, 3.0);
     if (logging() && tiny > 0)
