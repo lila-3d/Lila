@@ -42,6 +42,15 @@ std::string modeTarget(const std::vector<std::string>& hits)
     const std::vector<scene::NodeId> live = scene::components::hilitedMeshes();
     return std::ranges::find(live, n->id()) == live.end() ? n->path() : std::string();
 }
+
+/** The last selected mesh with a skin, groups standing for the meshes under them. Empty when there is none. */
+std::string selectedSkinnedMesh()
+{
+    scene::Graph& g = scene::Graph::current();
+    const std::vector<scene::NodeId> meshes = scene::selectedMeshes(g);
+    const auto it = std::find_if(meshes.rbegin(), meshes.rend(), [&](scene::NodeId id) { return scene::skin::find(g, id) != scene::kNoNode; });
+    return it == meshes.rend() ? std::string() : g.node(*it)->path();
+}
 } // namespace
 
 void ViewportWidget::mousePressEvent(QMouseEvent* e)
@@ -167,18 +176,6 @@ void ViewportWidget::mousePressEvent(QMouseEvent* e)
                                                      Qt::RightButton, at))
                         return;
                 }
-        // Over a bound mesh, Maya offers Paint Skin Weights in the top left slot.
-        if (overObject && base == "viewport")
-            if (std::string mesh = skinnedMeshAt(e->position()); !mesh.empty())
-                if (json def = markingMenus::resolve(base + "Object"); def.is_object() && !def.contains("NW"))
-                {
-                    def["NW"] = {{"label", "Paint Skin Weights"},
-                                 {"action", {{"python", "lila.nodes.select(" + json(mesh).dump() + ")\nlila.ui.run_action(\"rig.paintWeights\")"}}}};
-                    if (!target.empty())
-                        aimModesAt(def, target);
-                    if (MarkingMenu::popupDefinition(def, MarkingMenu::Trigger::MouseButton, Qt::RightButton, at))
-                        return;
-                }
         bool componentMode = scene::components::mode() != scene::ComponentMode::Object;
         std::string name = markingMenus::viewportMenuName(base, overObject || !scene::Graph::current().selection().empty(), componentMode);
         json def = markingMenus::resolve(name);
@@ -205,6 +202,16 @@ void ViewportWidget::mousePressEvent(QMouseEvent* e)
         for (const char* key : kModeKeys)
             def.erase(key);
         def.erase("curveSelected");
+        if (base == "viewport" && !def.empty() && !def.contains("NW"))
+        {
+            std::string mesh = skinnedMeshAt(e->position());
+            // With modes aimed at the object under the cursor, the selection is not what the menu is about.
+            if (mesh.empty() && target.empty())
+                mesh = selectedSkinnedMesh();
+            if (!mesh.empty())
+                def["NW"] = {{"label", "Paint Skin Weights"},
+                             {"action", {{"python", "lila.nodes.select(" + json(mesh).dump() + ")\nlila.ui.run_action(\"rig.paintWeights\")"}}}};
+        }
         if (base == "viewport" && !target.empty())
             aimModesAt(def, target);
         if (!MarkingMenu::popupDefinition(def, MarkingMenu::Trigger::MouseButton, Qt::RightButton, at))
