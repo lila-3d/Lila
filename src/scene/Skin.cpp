@@ -618,6 +618,66 @@ NodeId resolve(Graph& g, const std::string& name, const char* cmd)
     throw CommandError(std::string(cmd) + ": " + name + " has no skinCluster");
 }
 
+std::vector<json> forEachSkinned(const Args& a, const char* cmd, bool byPoints, const std::function<json(const Args&)>& body)
+{
+    Graph& g = graph();
+    std::vector<std::pair<std::string, NodeId>> targets;
+    std::vector<std::string> unskinned;
+    for (const std::string& name : withGroupMeshes(a.objects()))
+    {
+        const Node& n = nodeNamed(name, cmd);
+        if (rig::isJoint(n))
+            continue;
+        const bool skinned = dynamic_cast<const SkinClusterNode*>(&n) || (n.type().isA("mesh") && find(g, n.id()) != kNoNode);
+        if (!skinned)
+        {
+            unskinned.push_back(name);
+            continue;
+        }
+        const NodeId skin = resolve(g, name, cmd);
+        if (std::none_of(targets.begin(), targets.end(), [&](const auto& t) { return t.second == skin; }))
+            targets.push_back({name, skin});
+    }
+    if (targets.empty())
+    {
+        if (!unskinned.empty())
+            resolve(g, unskinned.back(), cmd); // throws, naming it
+        throw CommandError(std::string(cmd) + ": give a skinned mesh");
+    }
+    for (const std::string& name : unskinned)
+        log::warn("{}: {} has no skinCluster, skipped", cmd, name);
+    if (byPoints && a.has("vertices"))
+    {
+        if (targets.size() > 1)
+            throw CommandError(std::string(cmd) + ": vertices are one mesh's point ids, so give one mesh");
+    }
+    else if (byPoints && components::mode() != ComponentMode::Object)
+    {
+        auto picked = [&](const auto& t) {
+            const NodeId mesh = meshOf(g, t.second);
+            return mesh != kNoNode && !components::pointsOf(mesh).empty();
+        };
+        if (std::any_of(targets.begin(), targets.end(), picked))
+            std::erase_if(targets, [&](const auto& t) { return !picked(t); });
+    }
+    std::vector<json> out;
+    for (const auto& [name, skin] : targets)
+    {
+        Args one = a;
+        one.positional = {name};
+        out.push_back(body(one));
+    }
+    return out;
+}
+
+int64_t sumOf(const std::vector<json>& results)
+{
+    int64_t sum = 0;
+    for (const json& r : results)
+        sum += r.is_number_integer() ? r.get<int64_t>() : 0;
+    return sum;
+}
+
 NodeId meshOf(Graph& g, NodeId skin)
 {
     NodeId cur = skin;
@@ -1816,139 +1876,145 @@ void registerSkinCommandsImpl()
         .name = "mirrorSkinWeights",
         .doc = "Mirror weights across a world plane through the origin: points on the source side copy to their mirror "
                "partners, with influences swapped by searchReplace (an influence with no partner maps to itself).",
-        .positionalDoc = "mesh",
+        .positionalDoc = "meshes...",
         .flags = {
             {"axis", "ax", T::String, "x", "Plane normal: x mirrors across YZ."},
             {"searchReplace", "sr", T::List, json::array({"_l", "_r"}), "[search, replace] pairing left and right joints."},
             {"positiveToNegative", "ptn", T::Bool, true, "Copy from the + side to the - side."},
             {"tolerance", "tol", T::Float, 0.1, "How far a mirrored point may be from its partner, cm.", {}, {}, 0.0},
         },
-        .run = [](const Args& a) -> json {
-            LILA_ZONE();
+        .run = [](const Args& given) -> json {
+            return skin::sumOf(skin::forEachSkinned(given, "mirrorSkinWeights", false, [](const Args& a) -> json {
+                LILA_ZONE();
 
-            Graph& g = graph();
-            auto objs = a.objects();
-            if (objs.empty())
-                throw CommandError("mirrorSkinWeights: give a skinned mesh");
-            NodeId skin = skin::resolve(g, objs.back(), "mirrorSkinWeights");
-            glm::dvec3 axis;
-            try
-            {
-                axis = rig::axisVector(a.get<std::string>("axis"));
-            }
-            catch (const std::invalid_argument& e)
-            {
-                throw CommandError(std::string("mirrorSkinWeights: ") + e.what());
-            }
-            json sr = a.flags["searchReplace"];
-            std::string search = sr.size() > 0 ? sr[0].get<std::string>() : "", replace = sr.size() > 1 ? sr[1].get<std::string>() : "";
-            auto infs = skin::influences(g, skin);
-            std::unordered_map<uint32_t, uint32_t> partner;
-            for (const auto& i : infs)
-            {
-                std::string other = rig::mirrorName(i.name, search, replace);
-                if (other == i.name)
-                    other = rig::mirrorName(i.name, replace, search);
-                int64_t j = skin::indexOf(infs, other);
-                partner[i.index] = j >= 0 ? uint32_t(j) : i.index;
-            }
-            MeshPtr m = skin::inputMesh(g, skin);
-            if (!m)
-                throw CommandError("mirrorSkinWeights: the mesh has no geometry");
-            geo::Mesh world = worldCopy(*m, g.node(skin)->as<glm::dmat4>(SkinClusterNode::kGeomMatrix));
-            geo::SymmetryPlane plane{axis, 0.0};
-            geo::SymmetryMap map = geo::SymmetryMap::build(world, plane, a.get<double>("tolerance"));
-            skin::WeightEdit edit(g, skin);
-            WeightTable& t = edit.table();
-            double side = a.get<bool>("positiveToNegative") ? 1.0 : -1.0;
-            int copied = 0;
-            for (geo::Index p = 0; p < world.pointCapacity() && p < t.points.size(); ++p)
-            {
-                if (!world.pointValid(p) || plane.distance(world.position(p)) * side <= 0.0)
-                    continue;
-                geo::Index q = map.mirrorPoint(p);
-                if (q == geo::kInvalid || q == p || q >= t.points.size())
-                    continue;
-                auto& dst = t.points[q];
-                dst.clear();
-                t.markPointAuthored(q);
-                for (auto& [i, wt] : t.points[p])
+                Graph& g = graph();
+                auto objs = a.objects();
+                if (objs.empty())
+                    throw CommandError("mirrorSkinWeights: give a skinned mesh");
+                NodeId skin = skin::resolve(g, objs.back(), "mirrorSkinWeights");
+                glm::dvec3 axis;
+                try
                 {
-                    const uint32_t to = partner.contains(i) ? partner[i] : i;
-                    dst.push_back({to, wt});
-                    if (t.isAutomatic(p, i))
-                        t.markAutomatic(q, to);
+                    axis = rig::axisVector(a.get<std::string>("axis"));
                 }
-                ++copied;
-            }
-            edit.commit();
-            skin::reportAutomatic(g);
-            return copied;
+                catch (const std::invalid_argument& e)
+                {
+                    throw CommandError(std::string("mirrorSkinWeights: ") + e.what());
+                }
+                json sr = a.flags["searchReplace"];
+                std::string search = sr.size() > 0 ? sr[0].get<std::string>() : "", replace = sr.size() > 1 ? sr[1].get<std::string>() : "";
+                auto infs = skin::influences(g, skin);
+                std::unordered_map<uint32_t, uint32_t> partner;
+                for (const auto& i : infs)
+                {
+                    std::string other = rig::mirrorName(i.name, search, replace);
+                    if (other == i.name)
+                        other = rig::mirrorName(i.name, replace, search);
+                    int64_t j = skin::indexOf(infs, other);
+                    partner[i.index] = j >= 0 ? uint32_t(j) : i.index;
+                }
+                MeshPtr m = skin::inputMesh(g, skin);
+                if (!m)
+                    throw CommandError("mirrorSkinWeights: the mesh has no geometry");
+                geo::Mesh world = worldCopy(*m, g.node(skin)->as<glm::dmat4>(SkinClusterNode::kGeomMatrix));
+                geo::SymmetryPlane plane{axis, 0.0};
+                geo::SymmetryMap map = geo::SymmetryMap::build(world, plane, a.get<double>("tolerance"));
+                skin::WeightEdit edit(g, skin);
+                WeightTable& t = edit.table();
+                double side = a.get<bool>("positiveToNegative") ? 1.0 : -1.0;
+                int copied = 0;
+                for (geo::Index p = 0; p < world.pointCapacity() && p < t.points.size(); ++p)
+                {
+                    if (!world.pointValid(p) || plane.distance(world.position(p)) * side <= 0.0)
+                        continue;
+                    geo::Index q = map.mirrorPoint(p);
+                    if (q == geo::kInvalid || q == p || q >= t.points.size())
+                        continue;
+                    auto& dst = t.points[q];
+                    dst.clear();
+                    t.markPointAuthored(q);
+                    for (auto& [i, wt] : t.points[p])
+                    {
+                        const uint32_t to = partner.contains(i) ? partner[i] : i;
+                        dst.push_back({to, wt});
+                        if (t.isAutomatic(p, i))
+                            t.markAutomatic(q, to);
+                    }
+                    ++copied;
+                }
+                edit.commit();
+                skin::reportAutomatic(g);
+                return copied;
+            }));
         },
     });
 
     ops::registerCommand({
         .name = "normalizeWeights",
         .doc = "Make each point's weights sum to 1 (locked influences keep their values). Defaults to every point.",
-        .positionalDoc = "mesh",
+        .positionalDoc = "meshes...",
         .flags = {{"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."}},
-        .run = [](const Args& a) -> json {
-            LILA_ZONE();
+        .run = [](const Args& given) -> json {
+            return skin::sumOf(skin::forEachSkinned(given, "normalizeWeights", true, [](const Args& a) -> json {
+                LILA_ZONE();
 
-            Graph& g = graph();
-            auto objs = a.objects();
-            if (objs.empty())
-                throw CommandError("normalizeWeights: give a skinned mesh");
-            NodeId skin = skin::resolve(g, objs.back(), "normalizeWeights");
-            skin::WeightEdit edit(g, skin);
-            WeightTable& t = edit.table();
-            const WeightTable before = t;
-            for (uint32_t p : pointsArg(a, g, skin, true))
-                if (p < t.points.size())
-                    t.normalize(p, edit.locked());
-            const size_t changed = t.changedPoints(before);
-            edit.commit();
-            skin::reportAutomatic(g);
-            if (changed)
-                log::info("normalizeWeights: {} vertices normalized", changed);
-            else
-                log::warn("normalizeWeights: nothing to do, every vertex's weights already sum to 1");
-            return changed;
+                Graph& g = graph();
+                auto objs = a.objects();
+                if (objs.empty())
+                    throw CommandError("normalizeWeights: give a skinned mesh");
+                NodeId skin = skin::resolve(g, objs.back(), "normalizeWeights");
+                skin::WeightEdit edit(g, skin);
+                WeightTable& t = edit.table();
+                const WeightTable before = t;
+                for (uint32_t p : pointsArg(a, g, skin, true))
+                    if (p < t.points.size())
+                        t.normalize(p, edit.locked());
+                const size_t changed = t.changedPoints(before);
+                edit.commit();
+                skin::reportAutomatic(g);
+                if (changed)
+                    log::info("normalizeWeights: {} vertices normalized", changed);
+                else
+                    log::warn("normalizeWeights: nothing to do, every vertex's weights already sum to 1");
+                return changed;
+            }));
         },
     });
 
     ops::registerCommand({
         .name = "pruneWeights",
         .doc = "Drop weights below a threshold and beyond the skin's maxInfluences, then renormalize.",
-        .positionalDoc = "mesh",
+        .positionalDoc = "meshes...",
         .flags = {
             {"threshold", "t", T::Float, 0.01, "Smallest weight kept.", {}, {}, 0.0, 1.0},
             {"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."},
         },
-        .run = [](const Args& a) -> json {
-            LILA_ZONE();
+        .run = [](const Args& given) -> json {
+            return skin::sumOf(skin::forEachSkinned(given, "pruneWeights", true, [](const Args& a) -> json {
+                LILA_ZONE();
 
-            Graph& g = graph();
-            auto objs = a.objects();
-            if (objs.empty())
-                throw CommandError("pruneWeights: give a skinned mesh");
-            NodeId skin = skin::resolve(g, objs.back(), "pruneWeights");
-            skin::WeightEdit edit(g, skin);
-            WeightTable& t = edit.table();
-            float threshold = a.get<float>("threshold");
-            const WeightTable before = t;
-            for (uint32_t p : pointsArg(a, g, skin, true))
-                if (p < t.points.size())
-                    t.prune(p, edit.maxInfluences(), threshold, edit.locked());
-            const size_t changed = t.changedPoints(before);
-            edit.commit();
-            skin::reportAutomatic(g);
-            if (changed)
-                log::info("pruneWeights: {} vertices pruned", changed);
-            else
-                log::warn("pruneWeights: nothing to do, no weight is below {} and no vertex has more than {} influences", threshold,
-                          edit.maxInfluences());
-            return changed;
+                Graph& g = graph();
+                auto objs = a.objects();
+                if (objs.empty())
+                    throw CommandError("pruneWeights: give a skinned mesh");
+                NodeId skin = skin::resolve(g, objs.back(), "pruneWeights");
+                skin::WeightEdit edit(g, skin);
+                WeightTable& t = edit.table();
+                float threshold = a.get<float>("threshold");
+                const WeightTable before = t;
+                for (uint32_t p : pointsArg(a, g, skin, true))
+                    if (p < t.points.size())
+                        t.prune(p, edit.maxInfluences(), threshold, edit.locked());
+                const size_t changed = t.changedPoints(before);
+                edit.commit();
+                skin::reportAutomatic(g);
+                if (changed)
+                    log::info("pruneWeights: {} vertices pruned", changed);
+                else
+                    log::warn("pruneWeights: nothing to do, no weight is below {} and no vertex has more than {} influences", threshold,
+                              edit.maxInfluences());
+                return changed;
+            }));
         },
     });
 

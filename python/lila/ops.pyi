@@ -5,7 +5,7 @@ def acceptSkinWeights(*objects: Any, vertices: Sequence[Any] | None = None, v: S
     """Mark automatic weights as set by you, so they no longer warn. Returns how many vertices changed.
 
     Args:
-        objects: mesh.
+        objects: meshes...
         vertices: Point ids. Defaults to the selected vertices, else all. Short form v.
     """
 
@@ -6601,7 +6601,7 @@ def mirrorSkinWeights(*objects: Any, axis: str | None = None, searchReplace: Seq
     """Mirror weights across a world plane through the origin: points on the source side copy to their mirror partners, with influences swapped by searchReplace (an influence with no partner maps to itself).
 
     Args:
-        objects: mesh.
+        objects: meshes...
         axis: Plane normal: x mirrors across YZ. Short form ax. Default 'x'.
         searchReplace: [search, replace] pairing left and right joints. Short form sr. Default ['_l', '_r'].
         positiveToNegative: Copy from the + side to the - side. Short form ptn. Default True.
@@ -6957,7 +6957,7 @@ def normalizeWeights(*objects: Any, vertices: Sequence[Any] | None = None, v: Se
     """Make each point's weights sum to 1 (locked influences keep their values). Defaults to every point.
 
     Args:
-        objects: mesh.
+        objects: meshes...
         vertices: Point ids. Defaults to the selected vertices, else all. Short form v.
     """
 
@@ -8445,7 +8445,7 @@ def pruneWeights(*objects: Any, threshold: float | None = None, vertices: Sequen
     """Drop weights below a threshold and beyond the skin's maxInfluences, then renormalize.
 
     Args:
-        objects: mesh.
+        objects: meshes...
         threshold: Smallest weight kept. Short form t. Default 0.01.
         vertices: Point ids. Defaults to the selected vertices, else all. Short form v.
     """
@@ -8770,7 +8770,7 @@ def relaxSkinWeights(*objects: Any, iterations: int | None = None, strength: flo
     With keepAuthored, vertices whose weights are all set by you hold still and the automatic ones settle between them: paint the key areas, then relax the rest into place. Locked joints keep their weights.
 
     Args:
-        objects: mesh.
+        objects: meshes...
         iterations: Passes. More spreads further. Short form i. Default 1.
         strength: How far each pass moves toward the neighbours. Short form st. Default 1.0.
         keepAuthored: Hold vertices with no automatic weights still. Short form ka. Default True.
@@ -10187,10 +10187,10 @@ def selectAs(*objects: Any, target: str | None = None, clear: bool | None = None
     """
 
 def selectAutomaticWeights(*objects: Any) -> Any:
-    """Select the vertices of a skinned mesh whose weights are automatic. Returns how many.
+    """Select the vertices of skinned meshes whose weights are automatic. Returns how many.
 
     Args:
-        objects: mesh.
+        objects: meshes...
     """
 
 def selectBorder() -> Any:
@@ -10802,7 +10802,7 @@ def settleSkinWeights(*objects: Any, target: str | None = None, start: int | Non
     target=pose aims each vertex at a delta mush of the posed mesh (smoothed, with the rest detail put back). target=simulate relaxes the posed mesh toward its rest edge lengths, keeping folds from passing through themselves. Give start and end to fit over that frame range instead of the current pose. Locked joints keep their weights, and the fit stays within maxInfluences.
 
     Args:
-        objects: mesh.
+        objects: meshes...
         target: pose | simulate. Short form t. One of 'pose', 'simulate'. Default 'pose'.
         start: First frame to fit over. Short form s.
         end: Last frame to fit over. Short form e.

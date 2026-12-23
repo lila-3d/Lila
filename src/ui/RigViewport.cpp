@@ -481,7 +481,7 @@ void registerRigActions()
         "Puts the selected skinned mesh's joints, or the selected joint's whole skeleton, back where they were when bound.");
     add("rig.paintWeights", "Paint Skin Weights", [] { startWeightPaint(); }, "", "Paint how strongly each joint moves the selected skinned mesh.");
     add("rig.mirrorSkinWeights", "Mirror Skin Weights", [] { command("mirrorSkinWeights"); }, "mirrorSkinWeights()",
-        "Copies weights from one side of the mesh to the matching joints on the other.");
+        "Copies weights from one side of each selected mesh to the matching joints on the other.");
     add("rig.copySkinWeights", "Copy Skin Weights", [] {
             try
             {
