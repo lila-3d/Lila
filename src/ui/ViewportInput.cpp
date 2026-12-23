@@ -106,7 +106,7 @@ void ViewportWidget::mousePressEvent(QMouseEvent* e)
         requestFrame();
         return;
     }
-    if (mTabHeld && !viewportTools::active() && e->button() == Qt::LeftButton && !(e->modifiers() & Qt::AltModifier))
+    if (mTabHeld && viewportTools::leftSelects() && e->button() == Qt::LeftButton && !(e->modifiers() & Qt::AltModifier))
     {
         tabSelect::Mode m = tabSelect::modeAtPress(selectedUnder(e->position()), e->modifiers() & Qt::ShiftModifier,
                                                    e->modifiers() & Qt::ControlModifier);
@@ -381,7 +381,7 @@ void ViewportWidget::mouseMoveEvent(QMouseEvent* e)
         requestFrame();
         return;
     }
-    if (e->buttons() == Qt::NoButton && mTabHeld && !viewportTools::active())
+    if (e->buttons() == Qt::NoButton && mTabHeld && viewportTools::leftSelects())
         updateTabHover(e->position());
     if (e->buttons() == Qt::NoButton)
     {
@@ -402,7 +402,7 @@ void ViewportWidget::mouseMoveEvent(QMouseEvent* e)
             updateCursor();
             requestFrame();
         }
-        if (mNodeHandles.hovering() || (gz && gz->hovering()) || (e->modifiers() & Qt::AltModifier) || viewportTools::active())
+        if (mNodeHandles.hovering() || (gz && gz->hovering()) || (e->modifiers() & Qt::AltModifier) || !viewportTools::leftSelects())
             clearPreselect();
         else
             queuePreselect(e->position());

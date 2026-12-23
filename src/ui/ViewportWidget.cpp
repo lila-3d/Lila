@@ -339,7 +339,7 @@ bool ViewportWidget::event(QEvent* e)
                 mTabUnder.reset();
                 requestFrame();
             }
-            if (!viewportTools::active())
+            if (viewportTools::leftSelects())
             {
                 if (e->type() == QEvent::KeyPress && !k->isAutoRepeat())
                 {
@@ -1023,7 +1023,7 @@ ViewportState ViewportWidget::state(QPointF cursor)
     st.navigating = mNav != Nav::None;
     if (mTabStroke.active())
         st.tabSelects = mTabStroke.op() != paintSelect::Stroke::Op::Remove;
-    else if (mTabHeld && !viewportTools::active())
+    else if (mTabHeld && viewportTools::leftSelects())
     {
         Qt::KeyboardModifiers mods = QGuiApplication::queryKeyboardModifiers();
         st.tabSelects = tabSelect::modeAtPress(mTabUnder, mods & Qt::ShiftModifier, mods & Qt::ControlModifier) == tabSelect::Mode::Select;
