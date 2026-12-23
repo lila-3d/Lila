@@ -20,6 +20,8 @@
 #include <map>
 #include <limits>
 #include <memory>
+#include <numeric>
+#include <set>
 #include <optional>
 #include <set>
 #include <tuple>
@@ -645,6 +647,14 @@ struct PatchLoop
     std::vector<uint8_t> cornerAfter; // per arc: the node after it is a corner
 };
 
+/** A light part of few quads lays out in a moment, and one bad patch shows on it: more layouts are tried and judged harder. */
+bool isSmall(const PatchRemeshInput& in)
+{
+    constexpr int kSmall = 1000;
+    constexpr size_t kLight = 12000;
+    return in.targetFaces > 0 && in.targetFaces < kSmall && in.iso->tris.size() < kLight;
+}
+
 /**
  * One go at quads for the prepared surface: the layout, a whole number of edges for every arc, points along the arcs,
  * each patch filled, and the quads evened out. Several with different choices are laid side by side and the best kept.
@@ -665,7 +675,7 @@ public:
     {
         double cost = std::numeric_limits<double>::infinity(); // what is wrong with them, per quad; infinite when not laid
         double irregular = 0.0;                                // poles, those on a half's cut as half each
-        int folded = 0;
+        int folded = 0, faces = 0;
         bool laid() const { return std::isfinite(cost); }
     };
 
@@ -673,13 +683,31 @@ public:
     bool run();
     const std::string& error() const { return mError; }
     Quality quality() const;
+    /** Closes quads whose poles cancel when two opposite corners become one, and evens out the rest. */
+    void joinPoles();
+    /** Relays the quads round each folded one, by one collapsed or one edge turned, where that opens the fold. */
+    void openFolds();
     geo::Mesh mesh() const;
     int patches() const { return mPatches; }
     /** Patches left with two corners. */
     int lenses() const { return mLenses; }
 
 private:
+    /** How softly evening starts on quads evened before: a softer start would fold them again. */
+    static constexpr double kSettled = 0.02;
+
+    struct FaceCost
+    {
+        double cost;
+        bool folded;
+    };
+    /** What a quad on a sheet costs for leaning corners, folded ones far more, and stretch; on a small part cutting across the shape too. */
+    FaceCost faceCost(const std::vector<glm::dvec3>& points, const std::vector<Index>& q, int sheet) const;
+    /** A pole counts the more the denser the quads: it stands out among even rows, and fewer of them are needed. */
+    double poleCost() const { return std::max(1.0, std::sqrt((mIn.halfAxis >= 0 ? 2.0 : 1.0) * double(mFaces.size()) / 1000.0)); }
     bool layOut();
+    /** The surface for points or quads of these patches, with the patches they are open to: a sheet that wraps round a crease's end is cut down to it. */
+    int surfaceOf(std::set<int> patches, bool andOpen);
     /** Whole edge counts for quads scale times the size asked for. */
     void countLines(double scale);
     /** Counts, points along the arcs and patch fills, for quads scale times the size asked for. */
@@ -688,10 +716,10 @@ private:
     /** Counts laid again for smaller or larger quads until the faces come to the count asked for; returns the scale kept. */
     double fitCount();
     double countMiss() const { return std::abs(std::log(double(mFaces.size()) / double(mIn.targetFaces))); }
-    auto state() { return std::tie(mPoints, mFaces, mCreasePairs, mPointSheet, mFaceSheet, mPlaces, mSheets, mTrisOf, mPatches, mLenses, mArcs, mLoops, mFine.size); }
+    auto state() { return std::tie(mPoints, mFaces, mCreasePairs, mPointSheet, mFaceSheet, mPlaces, mSheets, mTrisOf, mPatchOf, mOpenTo, mCreaseTo, mPatches, mLenses, mArcs, mLoops, mFine.size); }
     auto keep() const
     {
-        return std::make_tuple(mPoints, mFaces, mCreasePairs, mPointSheet, mFaceSheet, mPlaces, mSheets, mTrisOf, mPatches, mLenses, mArcs, mLoops, mFine.size);
+        return std::make_tuple(mPoints, mFaces, mCreasePairs, mPointSheet, mFaceSheet, mPlaces, mSheets, mTrisOf, mPatchOf, mOpenTo, mCreaseTo, mPatches, mLenses, mArcs, mLoops, mFine.size);
     }
 
     const PatchRemeshInput& mIn;
@@ -705,7 +733,10 @@ private:
     std::vector<Arc> mArcs;
     std::vector<PatchLoop> mLoops;
     // The surface cut along the creases the layout kept.
-    std::shared_ptr<const CreasedSheets> mSheets;
+    std::shared_ptr<CreasedSheets> mSheets;
+    std::vector<int> mPatchOf;             // per triangle, -1 on covers
+    std::vector<std::set<int>> mOpenTo;    // per patch, those joined to it by a line and nowhere by a crease
+    std::vector<std::set<int>> mCreaseTo;  // per patch, those a crease joins to it
     std::vector<glm::dvec3> mPoints;
     std::vector<std::vector<Index>> mFaces;
     std::vector<std::pair<Index, Index>> mCreasePairs;
@@ -736,13 +767,37 @@ bool PatchMesher::layOut()
     }
     if (logging())
         std::fprintf(stderr, "patches: laid out as %zu patches, %zu lines\n", chosen.borders.size(), chosen.lines.size());
-    const std::vector<int> patchOf = std::move(chosen.patchOf);
+    mPatchOf = std::move(chosen.patchOf);
+    const std::vector<int>& patchOf = mPatchOf;
     mPatches = int(chosen.borders.size());
     mLenses = chosen.lenses;
     mTrisOf.assign(mPatches, {});
     for (Index f = 0; f < Index(patchOf.size()); ++f)
         if (patchOf[f] >= 0)
             mTrisOf[patchOf[f]].push_back(f);
+    mOpenTo.assign(mPatches, {});
+    mCreaseTo.assign(mPatches, {});
+    for (const bool crease : {false, true})
+        for (size_t e = 0; e < s.edges.size(); ++e)
+        {
+            if (s.edgeTriCount[e] != 2 || (s.edgeFeature[e] != 0) != crease)
+                continue;
+            const int a = patchOf[s.edgeTris[e][0]], b = patchOf[s.edgeTris[e][1]];
+            if (a < 0 || b < 0 || a == b)
+                continue;
+            if (crease)
+            {
+                mOpenTo[a].erase(b);
+                mOpenTo[b].erase(a);
+                mCreaseTo[a].insert(b);
+                mCreaseTo[b].insert(a);
+            }
+            else
+            {
+                mOpenTo[a].insert(b);
+                mOpenTo[b].insert(a);
+            }
+        }
     mArcs.clear();
     for (PatchLayout::Line& line : chosen.lines)
     {
@@ -770,7 +825,7 @@ bool PatchMesher::layOut()
     mLoops.clear();
     for (PatchLayout::Border& border : chosen.borders)
         mLoops.push_back({std::move(border.lines), std::move(border.cornerAfter)});
-    mSheets = std::make_shared<const CreasedSheets>(s);
+    mSheets = std::make_shared<CreasedSheets>(s);
     return true;
 }
 
@@ -1107,6 +1162,25 @@ std::optional<PatchResult> PatchMesher::gridFill(int r, const std::vector<Index>
     return res;
 }
 
+int PatchMesher::surfaceOf(std::set<int> patches, bool andOpen)
+{
+    if (patches.empty())
+        return -1;
+    const int sheet = mSheets->sheetOf(mTrisOf[*patches.begin()].front());
+    if (!mSheets->wraps(sheet))
+        return sheet;
+    if (andOpen)
+    {
+        std::set<int> open = patches;
+        for (int r : patches)
+            for (int o : mOpenTo[r])
+                if (std::all_of(patches.begin(), patches.end(), [&](int p) { return p == o || p == r || !mCreaseTo[p].contains(o); }))
+                    open.insert(o);
+        patches = std::move(open);
+    }
+    return mSheets->part(mFine.s, std::vector<int>(patches.begin(), patches.end()), mTrisOf);
+}
+
 bool PatchMesher::build(double scale)
 {
     const Surface& s = mFine.s;
@@ -1144,6 +1218,13 @@ bool PatchMesher::build(double scale)
             }
             joinedTo[b] = a;
         }
+    auto patchesAt = [&](const std::vector<Index>& tris) {
+        std::set<int> out;
+        for (Index t : tris)
+            if (mPatchOf[t] >= 0)
+                out.insert(mPatchOf[t]);
+        return out;
+    };
     std::unordered_map<Index, Index> nodePoint;
     auto pointOfNode = [&](Index node) {
         const Index p = rootOf(node);
@@ -1151,7 +1232,7 @@ bool PatchMesher::build(double scale)
         if (fresh)
         {
             mPoints.push_back(joinedAt.contains(p) ? joinedAt.at(p) : s.pos[p]);
-            mPointSheet.push_back(s.feature[p] == FeatureKind::None ? mSheets->sheetOf(mTrisAt[p].front()) : -1);
+            mPointSheet.push_back(s.feature[p] == FeatureKind::None ? surfaceOf(patchesAt(mTrisAt[p]), true) : -1);
             mPlaces.push_back(joinedPlace.contains(p) ? joinedPlace.at(p) : mSheets->placeOf(p));
         }
         return it->second;
@@ -1181,10 +1262,13 @@ bool PatchMesher::build(double scale)
             if (arc.crease)
                 mPlaces.back() = mSheets->along(arc.points[seg], arc.points[seg + 1], want - along[seg]);
             else
+            {
+                std::vector<Index> on;
                 for (Index t : mTrisAt[arc.points[seg]])
-                    for (Index v : s.tris[t])
-                        if (v == arc.points[seg + 1])
-                            mPointSheet.back() = mSheets->sheetOf(t);
+                    if (std::find(s.tris[t].begin(), s.tris[t].end(), arc.points[seg + 1]) != s.tris[t].end())
+                        on.push_back(t);
+                mPointSheet.back() = surfaceOf(patchesAt(on), true);
+            }
         }
         arcPoints[a].push_back(pointOfNode(arc.points.back()));
         if (arc.crease && !arc.rim)
@@ -1234,7 +1318,7 @@ bool PatchMesher::build(double scale)
             {
                 map[i] = Index(mPoints.size());
                 mPoints.push_back(res.positions[i]);
-                mPointSheet.push_back(mSheets->sheetOf(mTrisOf[r].front()));
+                mPointSheet.push_back(surfaceOf({r}, true));
                 mPlaces.push_back({});
             }
         }
@@ -1244,7 +1328,7 @@ bool PatchMesher::build(double scale)
             for (Index v : f)
                 g.push_back(map[v]);
             mFaces.push_back(std::move(g));
-            mFaceSheet.push_back(mSheets->sheetOf(mTrisOf[r].front()));
+            mFaceSheet.push_back(surfaceOf({r}, false));
         }
     }
     if (logging())
@@ -1308,6 +1392,337 @@ bool PatchMesher::run()
     return true;
 }
 
+void PatchMesher::joinPoles()
+{
+    std::vector<std::vector<Index>> at(mPoints.size());
+    for (Index f = 0; f < Index(mFaces.size()); ++f)
+        for (Index v : mFaces[f])
+            at[v].push_back(f);
+    std::vector<uint8_t> border(mPoints.size(), 0);
+    auto beside = [&](Index v) {
+        std::vector<Index> out;
+        for (Index f : at[v])
+            for (size_t k = 0; k < 4; ++k)
+                if (mFaces[f][k] == v)
+                {
+                    out.push_back(mFaces[f][(k + 1) % 4]);
+                    out.push_back(mFaces[f][(k + 3) % 4]);
+                }
+        std::sort(out.begin(), out.end());
+        return out;
+    };
+    for (Index v = 0; v < Index(mPoints.size()); ++v)
+    {
+        // Inside the surface each neighbour is met from two quads.
+        const std::vector<Index> near = beside(v);
+        for (size_t k = 0; k < near.size(); ++k)
+            if ((k == 0 || near[k - 1] != near[k]) && (k + 1 == near.size() || near[k + 1] != near[k]))
+                border[v] = 1;
+    }
+    auto off = [](int valence) { return std::abs(valence - 4); };
+    std::vector<uint8_t> gone(mFaces.size(), 0);
+    int joined = 0;
+    for (bool again = true; again;)
+    {
+        again = false;
+        for (Index f = 0; f < Index(mFaces.size()); ++f)
+        {
+            if (gone[f])
+                continue;
+            const std::vector<Index> q = mFaces[f];
+            if (std::any_of(q.begin(), q.end(), [&](Index v) { return border[v] != 0; }))
+                continue;
+            for (size_t k = 0; k < 2 && !gone[f]; ++k)
+            {
+                Index keep = q[k], drop = q[k + 2];
+                const Index b = q[k + 1], d = q[(k + 3) % 4];
+                // One on a crease keeps its place; two on creases can't meet.
+                if (mPointSheet[drop] < 0)
+                    std::swap(keep, drop);
+                const int vk = int(at[keep].size()), vd = int(at[drop].size()), vb = int(at[b].size()), ve = int(at[d].size());
+                if (mPointSheet[drop] < 0 || vb < 4 || ve < 4)
+                    continue;
+                if (off(vk) + off(vd) + off(vb) + off(ve) - off(vk + vd - 2) - off(vb - 1) - off(ve - 1) < 2)
+                    continue;
+                std::vector<Index> nk = beside(keep), nd = beside(drop), both;
+                nk.erase(std::unique(nk.begin(), nk.end()), nk.end());
+                nd.erase(std::unique(nd.begin(), nd.end()), nd.end());
+                std::set_intersection(nk.begin(), nk.end(), nd.begin(), nd.end(), std::back_inserter(both));
+                if (both.size() != 2)
+                    continue;
+                if (mPointSheet[keep] >= 0)
+                    mPoints[keep] = mSheets->nearest(mPointSheet[keep], 0.5 * (mPoints[keep] + mPoints[drop])).first;
+                gone[f] = 1;
+                for (Index v : q)
+                    std::erase(at[v], f);
+                for (Index o : at[drop])
+                {
+                    std::replace(mFaces[o].begin(), mFaces[o].end(), drop, keep);
+                    at[keep].push_back(o);
+                }
+                at[drop].clear();
+                ++joined;
+                again = true;
+            }
+        }
+    }
+    size_t kept = 0;
+    for (size_t f = 0; f < mFaces.size(); ++f)
+        if (!gone[f])
+        {
+            if (kept != f)
+            {
+                mFaces[kept] = std::move(mFaces[f]);
+                mFaceSheet[kept] = mFaceSheet[f];
+            }
+            ++kept;
+        }
+    mFaces.resize(kept);
+    mFaceSheet.resize(kept);
+    if (joined > 0)
+        evenQuads(mPoints, mFaces, mFaceSheet, mPointSheet, mPlaces, *mSheets, 60, kSettled);
+}
+
+PatchMesher::FaceCost PatchMesher::faceCost(const std::vector<glm::dvec3>& points, const std::vector<Index>& q, int sheet) const
+{
+    glm::dvec3 middle(0.0);
+    for (Index v : q)
+        middle += 0.25 * points[v];
+    const auto [under, n] = mSheets->nearest(sheet, middle);
+    double worst = 1.0, off = glm::distance(under, middle);
+    std::array<double, 4> side;
+    for (int k = 0; k < 4; ++k)
+    {
+        if (const glm::dvec3 half = 0.5 * (points[q[k]] + points[q[(k + 1) % 4]]); isSmall(mIn))
+            off = std::max(off, glm::distance(mSheets->nearest(sheet, half).first, half));
+        const glm::dvec3 a = points[q[(k + 1) % 4]] - points[q[k]], b = points[q[(k + 3) % 4]] - points[q[k]];
+        side[k] = glm::length(a);
+        worst = std::min(worst, glm::dot(n, glm::cross(a, b)) / std::max(glm::length(a) * glm::length(b), 1e-300));
+    }
+    const double u = side[0] + side[2], v = side[1] + side[3], aspect = std::max(u, v) / std::max(std::min(u, v), 1e-300);
+    off /= std::max(*std::max_element(side.begin(), side.end()), 1e-300);
+    constexpr double kOff = 20.0;
+    return {(1.0 - worst) + (worst < 0.05 ? 6.0 : 0.0) + 0.15 * std::log(std::min(aspect, 50.0)) + (isSmall(mIn) ? kOff * off * off : 0.0), worst < 0.0};
+}
+
+void PatchMesher::openFolds()
+{
+    using Side = std::pair<Index, Index>;
+    constexpr int kRings = 3;
+    constexpr int kMost = 200;
+    const std::set<Side> creases = [&]() {
+        std::set<Side> out;
+        for (const auto& [a, b] : mCreasePairs)
+            out.insert(std::minmax(a, b));
+        return out;
+    }();
+    std::vector<std::vector<Index>> at(mPoints.size());
+    for (Index f = 0; f < Index(mFaces.size()); ++f)
+        for (Index v : mFaces[f])
+            at[v].push_back(f);
+    auto facesOn = [&](Index a, Index b) {
+        std::vector<Index> out;
+        for (Index f : at[a])
+            for (size_t k = 0; k < 4; ++k)
+                if (std::minmax(mFaces[f][k], mFaces[f][(k + 1) % 4]) == std::minmax(a, b))
+                    out.push_back(f);
+        return out;
+    };
+    auto onBorder = [&](Index v) {
+        for (Index f : at[v])
+            for (size_t k = 0; k < 4; ++k)
+                if ((mFaces[f][k] == v || mFaces[f][(k + 1) % 4] == v) && facesOn(mFaces[f][k], mFaces[f][(k + 1) % 4]).size() != 2)
+                    return true;
+        return false;
+    };
+    auto beside = [&](Index v) {
+        std::set<Index> out;
+        for (Index f : at[v])
+            for (size_t k = 0; k < 4; ++k)
+                if (mFaces[f][k] == v)
+                    out.insert({mFaces[f][(k + 1) % 4], mFaces[f][(k + 3) % 4]});
+        return out;
+    };
+    /** A change to a few quads: those that go, those that come in their place, and a point that becomes another. */
+    struct Change
+    {
+        std::vector<Index> gone;
+        std::vector<std::vector<Index>> come;
+        Index drop = kInvalid, keep = kInvalid;
+    };
+    auto changesAt = [&](Index f, std::vector<Change>& out) {
+        const std::vector<Index>& q = mFaces[f];
+        for (size_t k = 0; k < 2; ++k)
+        {
+            Index keep = q[k], drop = q[k + 2];
+            if (mPointSheet[drop] < 0)
+                std::swap(keep, drop);
+            if (mPointSheet[drop] < 0 || at[q[k + 1]].size() < 4 || at[q[(k + 3) % 4]].size() < 4 || onBorder(keep) || onBorder(drop))
+                continue;
+            const std::set<Index> a = beside(keep), b = beside(drop);
+            if (std::count_if(a.begin(), a.end(), [&](Index v) { return b.contains(v); }) == 2)
+                out.push_back({{f}, {}, drop, keep});
+        }
+        for (size_t k = 0; k < 4; ++k)
+        {
+            const Index a = q[k], b = q[(k + 1) % 4];
+            const std::vector<Index> on = facesOn(a, b);
+            if (on.size() != 2 || creases.contains(std::minmax(a, b)) || at[a].size() < 4 || at[b].size() < 4)
+                continue;
+            const Index other = on[0] == f ? on[1] : on[0];
+            const std::vector<Index>& o = mFaces[other];
+            const size_t j = size_t(std::find(o.begin(), o.end(), a) - o.begin());
+            if (other == f || o[(j + 3) % 4] != b)
+                continue;
+            // The six points round the two quads, the shared side between the first and the fourth.
+            const std::array<Index, 6> r{b, q[(k + 2) % 4], q[(k + 3) % 4], a, o[(j + 1) % 4], o[(j + 2) % 4]};
+            if (std::set<Index>(r.begin(), r.end()).size() != 6)
+                continue;
+            for (size_t i : {1, 2})
+                if (!beside(r[i]).contains(r[i + 3]))
+                    out.push_back({{f, other}, {{r[i], r[i + 1], r[i + 2], r[i + 3]}, {r[i + 3], r[(i + 4) % 6], r[(i + 5) % 6], r[i]}}});
+        }
+    };
+    /** The quads near a change once it is made, their points evened, and what they cost before and after. */
+    struct Local
+    {
+        std::vector<Index> faces;
+        std::vector<Index> points;
+        std::vector<glm::dvec3> pos;
+        std::vector<CreasedSheets::Place> places;
+        double saved = 0.0;
+        int opened = 0;
+    };
+    const double pole = poleCost();
+    auto attempt = [&](const Change& change) {
+        Local out;
+        std::set<Index> faces(change.gone.begin(), change.gone.end());
+        for (int ring = 0; ring < kRings; ++ring)
+            for (Index f : std::vector<Index>(faces.begin(), faces.end()))
+                for (Index v : mFaces[f])
+                    faces.insert(at[v].begin(), at[v].end());
+        std::map<Index, Index> local;
+        std::vector<int> valence;
+        for (Index f : faces)
+            for (Index v : mFaces[f])
+                if (local.try_emplace(v, Index(out.points.size())).second)
+                {
+                    out.points.push_back(v);
+                    valence.push_back(int(at[v].size()));
+                }
+        std::vector<std::vector<Index>> quads;
+        std::vector<int> quadSheet, pointSheet;
+        std::vector<uint8_t> held(out.points.size(), 0);
+        for (size_t i = 0; i < out.points.size(); ++i)
+        {
+            const Index v = out.points[i];
+            out.pos.push_back(mPoints[v]);
+            out.places.push_back(mPlaces[v]);
+            pointSheet.push_back(mPointSheet[v]);
+            held[i] = !std::all_of(at[v].begin(), at[v].end(), [&](Index f) { return faces.contains(f); });
+        }
+        auto irregular = [&]() { return double(std::count_if(valence.begin(), valence.end(), [](int n) { return n != 0 && n != 4; })); };
+        double before = pole * irregular();
+        auto add = [&](std::vector<Index> q, int sheet) {
+            for (Index& v : q)
+            {
+                v = local.at(v == change.drop ? change.keep : v);
+                ++valence[v];
+            }
+            quads.push_back(std::move(q));
+            quadSheet.push_back(sheet);
+        };
+        for (Index f : faces)
+        {
+            const FaceCost c = faceCost(mPoints, mFaces[f], mFaceSheet[f]);
+            before += c.cost;
+            out.opened += c.folded;
+            for (Index v : mFaces[f])
+                --valence[local.at(v)];
+            if (std::find(change.gone.begin(), change.gone.end(), f) == change.gone.end())
+                add(mFaces[f], mFaceSheet[f]);
+        }
+        for (size_t i = 0; i < change.come.size(); ++i)
+            add(change.come[i], mFaceSheet[change.gone[i]]);
+        evenQuads(out.pos, quads, quadSheet, pointSheet, out.places, *mSheets, 40, kSettled, &held);
+        double after = pole * irregular();
+        for (size_t i = 0; i < quads.size(); ++i)
+        {
+            const FaceCost c = faceCost(out.pos, quads[i], quadSheet[i]);
+            after += c.cost;
+            out.opened -= c.folded;
+        }
+        out.saved = before - after;
+        return out;
+    };
+    int changed = 0;
+    std::set<Index> stuck;
+    for (bool again = true; again && changed < kMost;)
+    {
+        again = false;
+        for (Index f = 0; f < Index(mFaces.size()) && changed < kMost; ++f)
+        {
+            if (mFaces[f].empty() || stuck.contains(f) || !faceCost(mPoints, mFaces[f], mFaceSheet[f]).folded)
+                continue;
+            std::vector<Change> changes;
+            std::set<Index> from{f};
+            for (Index v : mFaces[f])
+                from.insert(at[v].begin(), at[v].end());
+            for (Index t : from)
+                changesAt(t, changes);
+            std::vector<Local> tries(changes.size());
+            tbb::parallel_for(size_t(0), changes.size(), [&](size_t i) { tries[i] = attempt(changes[i]); });
+            size_t best = tries.size();
+            for (size_t i = 0; i < tries.size(); ++i)
+                if (tries[i].opened > 0 && tries[i].saved > 1e-6 && (best == tries.size() || tries[i].saved > tries[best].saved))
+                    best = i;
+            if (best == tries.size())
+            {
+                stuck.insert(f);
+                continue;
+            }
+            const Change& change = changes[best];
+            for (Index g : change.gone)
+                for (Index v : mFaces[g])
+                    std::erase(at[v], g);
+            for (size_t i = 0; i < change.gone.size(); ++i)
+            {
+                mFaces[change.gone[i]] = i < change.come.size() ? change.come[i] : std::vector<Index>{};
+                for (Index v : mFaces[change.gone[i]])
+                    at[v].push_back(change.gone[i]);
+            }
+            if (change.drop != kInvalid)
+                for (Index g : std::exchange(at[change.drop], {}))
+                {
+                    std::replace(mFaces[g].begin(), mFaces[g].end(), change.drop, change.keep);
+                    at[change.keep].push_back(g);
+                }
+            for (size_t i = 0; i < tries[best].points.size(); ++i)
+            {
+                mPoints[tries[best].points[i]] = tries[best].pos[i];
+                mPlaces[tries[best].points[i]] = tries[best].places[i];
+            }
+            ++changed;
+            again = true;
+        }
+    }
+    size_t kept = 0;
+    for (size_t f = 0; f < mFaces.size(); ++f)
+        if (!mFaces[f].empty())
+        {
+            if (kept != f)
+            {
+                mFaces[kept] = std::move(mFaces[f]);
+                mFaceSheet[kept] = mFaceSheet[f];
+            }
+            ++kept;
+        }
+    mFaces.resize(kept);
+    mFaceSheet.resize(kept);
+    if (logging())
+        std::fprintf(stderr, "patches: %d places relaid to open folds, %zu quads still folded\n", changed, stuck.size());
+}
+
 PatchMesher::Quality PatchMesher::quality() const
 {
     std::vector<int> valence(mPoints.size(), 0);
@@ -1330,26 +1745,23 @@ PatchMesher::Quality PatchMesher::quality() const
     }
     for (size_t f = 0; f < mFaces.size(); ++f)
     {
-        const std::vector<Index>& q = mFaces[f];
-        glm::dvec3 middle(0.0);
-        for (Index v : q)
-        {
+        for (Index v : mFaces[f])
             ++valence[v];
-            middle += 0.25 * mPoints[v];
-        }
-        const glm::dvec3 n = mSheets->nearest(mFaceSheet[f], middle).second;
-        double worst = 1.0;
-        std::array<double, 4> side;
-        for (int k = 0; k < 4; ++k)
-        {
-            const glm::dvec3 a = mPoints[q[(k + 1) % 4]] - mPoints[q[k]], b = mPoints[q[(k + 3) % 4]] - mPoints[q[k]];
-            side[k] = glm::length(a);
-            worst = std::min(worst, glm::dot(n, glm::cross(a, b)) / std::max(glm::length(a) * glm::length(b), 1e-300));
-        }
-        const double u = side[0] + side[2], v = side[1] + side[3], aspect = std::max(u, v) / std::max(std::min(u, v), 1e-300);
-        folded += worst < 0.0;
-        // Leaning corners, folded ones far more, and stretch.
-        sum += (1.0 - worst) + (worst < 0.05 ? 6.0 : 0.0) + 0.15 * std::log(std::min(aspect, 50.0));
+        const FaceCost c = faceCost(mPoints, mFaces[f], mFaceSheet[f]);
+        folded += c.folded;
+        sum += c.cost;
+    }
+    // Quads far smaller or larger than the rest: rows squeezed together into a fan.
+    if (isSmall(mIn))
+    {
+        constexpr double kUneven = 4.0;
+        constexpr double kSize = 4.0;
+        std::vector<double> area;
+        for (const auto& q : mFaces)
+            area.push_back(0.5 * glm::length(glm::cross(mPoints[q[2]] - mPoints[q[0]], mPoints[q[3]] - mPoints[q[1]])));
+        const double mean = std::accumulate(area.begin(), area.end(), 0.0) / std::max<double>(1.0, double(area.size()));
+        for (double a : area)
+            sum += kSize * std::max(0.0, std::abs(std::log(std::max(a, 1e-6 * mean) / std::max(mean, 1e-300))) - std::log(kUneven));
     }
     // One on the cut is shared with the other half.
     double irregular = 0.0;
@@ -1360,28 +1772,55 @@ PatchMesher::Quality PatchMesher::quality() const
         sum += onRim[v] && valence[v] == 1 ? 50.0 : 0.0;
     }
     const double faces = std::max<double>(1.0, double(mFaces.size()));
-    // A pole counts the more the denser the quads: it stands out among even rows, and fewer of them are needed.
-    sum += std::max(1.0, std::sqrt((mIn.halfAxis >= 0 ? 2.0 : 1.0) * faces / 1000.0)) * irregular;
-    return {sum / faces + (mIn.targetFaces > 0 ? 1.0 * std::max(0.0, countMiss() - 0.05) : 0.0), irregular, folded};
+    sum += poleCost() * irregular;
+    return {sum / faces + (mIn.targetFaces > 0 ? 1.0 * std::max(0.0, countMiss() - 0.05) : 0.0), irregular, folded, int(mFaces.size())};
 }
 
 geo::Mesh PatchMesher::mesh() const
 {
-    std::vector<Index> sizes, idx;
+    std::vector<Index> sizes, idx, number(mPoints.size(), kInvalid);
+    for (const auto& f : mFaces)
+        for (Index v : f)
+            number[v] = 0;
+    // Points that collapsed quads left behind stay out.
+    std::vector<glm::dvec3> points;
+    for (size_t v = 0; v < mPoints.size(); ++v)
+        if (number[v] != kInvalid)
+        {
+            number[v] = Index(points.size());
+            points.push_back(mPoints[v]);
+        }
     for (const auto& f : mFaces)
     {
         sizes.push_back(Index(f.size()));
-        idx.insert(idx.end(), f.begin(), f.end());
+        for (Index v : f)
+            idx.push_back(number[v]);
     }
-    geo::Mesh out = geo::Mesh::fromPolygons(mPoints, sizes, idx);
+    geo::Mesh out = geo::Mesh::fromPolygons(points, sizes, idx);
     std::span<bool> hard = out.edgeAttrs().getOrAdd<bool>(geo::attr::kHard);
     for (const auto& [a, b] : mCreasePairs)
-        if (const Index e = out.findEdge(a, b); e != kInvalid)
+        if (const Index e = number[a] == kInvalid || number[b] == kInvalid ? kInvalid : out.findEdge(number[a], number[b]); e != kInvalid)
             hard[e] = true;
     out.compact();
     return out;
 }
 } // namespace
+
+/** Lets go of creases patches can't be laid between: those running alongside a stronger one closer than thin quads, broken ends, tiny pieces. */
+void clearCreases(FineSurface& fine, double thin)
+{
+    const int thinned = thinCreases(fine, thin);
+    const int gaps = closeCreaseGaps(fine.s, fine.size, 1.0);
+    const int prunedCreases = pruneOpenCreases(fine.s, fine.size, 3.0);
+    const int tiny = dissolveTinySheets(fine);
+    if (tiny > 0)
+        pruneOpenCreases(fine.s, fine.size, 3.0);
+    if (logging() && tiny > 0)
+        std::fprintf(stderr, "patches: %d pieces smaller than a quad joined to a neighbour\n", tiny);
+    if (logging())
+        std::fprintf(stderr, "patches: %d crease edges alongside stronger ones let go, %d crease gaps closed, %d crease edges that end in the open let go\n",
+                     thinned, gaps, prunedCreases);
+}
 
 PatchRemeshResult patchRemesh(const PatchRemeshInput& in)
 {
@@ -1431,42 +1870,46 @@ PatchRemeshResult patchRemesh(const PatchRemeshInput& in)
         if (logging())
             std::fprintf(stderr, "patches: sizes predict %.0f faces, scaled by %.2f\n", predicted, grow);
     }
-    // Creases running alongside a stronger one closer than this many quads let go.
-    constexpr double kThin = 0.15;
-    const int thinned = thinCreases(fine, kThin);
-    const int gaps = closeCreaseGaps(fine.s, fine.size, 1.0);
-    const int prunedCreases = pruneOpenCreases(fine.s, fine.size, 3.0);
-    const int tiny = dissolveTinySheets(fine);
-    if (tiny > 0)
-        pruneOpenCreases(fine.s, fine.size, 3.0);
-    if (logging() && tiny > 0)
-        std::fprintf(stderr, "patches: %d pieces smaller than a quad joined to a neighbour\n", tiny);
-    if (logging())
-        std::fprintf(stderr, "patches: %d crease edges alongside stronger ones let go, %d crease gaps closed, %d crease edges that end in the open let go\n",
-                     thinned, gaps, prunedCreases);
     // One layout falls well where another folds, and which can't be told beforehand: a few with different weighings are
     // laid side by side and the one with the best quads kept. The dearer poles suit dense parts: unequal sides stretch
     // more quads there, for the same pole.
     constexpr std::array<LayoutChoice, 8> kChoices{{{1.2, 7}, {2.0, 7}, {3.0, 7}, {1.2, 21}, {2.0, 21}, {3.0, 21}, {6.0, 7}, {12.0, 7}}};
+    constexpr double kThin = 0.15;
+    constexpr double kThinFolding = 0.25;
+    const FineSurface whole = fine;
+    clearCreases(fine, kThin);
     std::vector<LayoutChoice> choices(kChoices.begin(), kChoices.end());
+    const bool small = isSmall(in);
     std::vector<std::unique_ptr<PatchMesher>> tried;
     std::vector<PatchMesher::Quality> laid;
     const Budget* budget = Budget::current();
-    auto layNew = [&]() {
+    auto layNew = [&](const FineSurface& on) {
         const size_t from = tried.size();
         tried.resize(choices.size());
         laid.resize(choices.size());
         tbb::parallel_for(from, choices.size(), [&](size_t i) {
             const Budget onWorker(budget);
-            tried[i] = std::make_unique<PatchMesher>(in, fine, choices[i]);
-            if (tried[i]->run())
-                laid[i] = tried[i]->quality();
+            tried[i] = std::make_unique<PatchMesher>(in, on, choices[i]);
+            if (!tried[i]->run())
+                return;
+            if (small)
+                tried[i]->joinPoles();
+            laid[i] = tried[i]->quality();
         });
         for (size_t i = from; logging() && i < choices.size(); ++i)
             std::fprintf(stderr, "patches: choice %zu: %s, cost %.3f, %.1f poles, %d folded\n", i, laid[i].laid() ? "laid" : tried[i]->error().c_str(),
                          laid[i].cost, laid[i].irregular, laid[i].folded);
     };
-    layNew();
+    layNew(fine);
+    constexpr double kPoor = 0.3;
+    if (small && std::none_of(laid.begin(), laid.end(), [](const PatchMesher::Quality& q) { return q.cost < kPoor; }))
+    {
+        for (uint64_t seed : {3, 11, 35, 49, 77, 91})
+            for (double mismatch : {1.2, 2.0, 3.0, 6.0})
+                choices.push_back({mismatch, seed});
+        layNew(fine);
+    }
+    const size_t plainChoices = choices.size();
     auto cheaper = [](const PatchMesher::Quality& a, const PatchMesher::Quality& b) { return a.cost < b.cost; };
     size_t best = size_t(std::min_element(laid.begin(), laid.end(), cheaper) - laid.begin());
     // Layouts with many two-cornered patches again with grids in them: rows straight through instead of tight pairs of poles.
@@ -1474,22 +1917,44 @@ PatchRemeshResult patchRemesh(const PatchRemeshInput& in)
     // poles: it moves corners onto smooth curves.
     constexpr int kOneIn = 40;
     constexpr double kClearly = 0.85;
-    for (size_t i = 0; i < kChoices.size(); ++i)
+    for (size_t i = 0; i < plainChoices; ++i)
         if (laid[i].laid() && kOneIn * tried[i]->lenses() >= tried[i]->patches())
         {
             choices.push_back(choices[i]);
             choices.back().gridLenses = true;
         }
-    layNew();
+    layNew(fine);
     const PatchMesher::Quality plain = laid[best];
-    for (size_t i = kChoices.size(); i < laid.size(); ++i)
+    for (size_t i = plainChoices; i < laid.size(); ++i)
         if (laid[i].cost < kClearly * plain.cost && laid[i].cost < laid[best].cost && laid[i].irregular <= plain.irregular)
             best = i;
+    // Where many quads fold, the strips between creases are too thin for the quads asked for: laid again with more of those
+    // creases let go.
+    constexpr double kFolding = 0.01;
+    constexpr int kFewestFolded = 20;
+    if (laid[best].laid() && laid[best].folded >= kFewestFolded && laid[best].folded > kFolding * laid[best].faces)
+    {
+        FineSurface wider = whole;
+        const PatchMesher::Quality folding = laid[best];
+        clearCreases(wider, kThinFolding);
+        const size_t from = choices.size();
+        choices.insert(choices.end(), kChoices.begin(), kChoices.end());
+        layNew(wider);
+        for (size_t i = from; i < laid.size(); ++i)
+            if (laid[i].cost < kClearly * folding.cost && laid[i].cost < laid[best].cost && laid[i].folded < folding.folded)
+                best = i;
+    }
     if (!laid[best].laid())
     {
         out.error = tried.front()->error();
         return out;
     }
+    if (logging() && best >= kChoices.size())
+        std::fprintf(stderr, "patches: %d asked for, took choice %zu (cost %.3f, %.1f poles, %d folded, %d faces) over plain (cost %.3f, %.1f poles, %d folded, %d faces)\n",
+                     in.targetFaces, best, laid[best].cost, laid[best].irregular, laid[best].folded, laid[best].faces, plain.cost, plain.irregular, plain.folded, plain.faces);
+    if (!small)
+        tried[best]->joinPoles();
+    tried[best]->openFolds();
     out.mesh = tried[best]->mesh();
     out.patches = tried[best]->patches();
     return out;

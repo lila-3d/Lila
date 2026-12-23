@@ -1886,7 +1886,7 @@ PatchLayout readLayout(const Surface& s, const CellGraph& g, const CellJoiner& j
                     middle.push_back(best);
             }
             const bool grid = middle.size() == 2 && shorter > 2.0;
-            out.lenses += !grid;
+            out.lenses += !grid && !cornersOnLens(s, g, border, at).empty();
             if (grid)
                 for (size_t i : middle)
                 {

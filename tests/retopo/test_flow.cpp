@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <set>
 #include <sstream>
 
 using namespace lila;
@@ -118,7 +119,68 @@ geo::Mesh steppedDisc()
     }
     return geo::Mesh::fromPolygons(pts, sizes, idx);
 }
+
+/** A bolt head: a round flange under a hexagon, whose sides leave crescents two corners wide between them. */
+geo::Mesh flangedHexagon()
+{
+    constexpr int seg = 48;
+    auto hexagon = [](double a) {
+        const double third = glm::pi<double>() / 3.0, in = std::fmod(a, third) - 0.5 * third;
+        return 9.0 * std::cos(0.5 * third) / std::cos(in);
+    };
+    std::vector<glm::dvec3> pts{{0.0, 0.0, 0.0}};
+    for (int i = 0; i < 4; ++i)
+        for (int k = 0; k < seg; ++k)
+        {
+            const double a = 2.0 * glm::pi<double>() * k / seg, r = i < 2 ? 12.0 : hexagon(a);
+            pts.push_back({r * std::cos(a), std::array{0.0, 2.0, 2.0, 9.0}[i], r * std::sin(a)});
+        }
+    pts.push_back({0.0, 9.0, 0.0});
+    const geo::Index top = geo::Index(pts.size() - 1);
+    auto ring = [&](int i, int k) { return geo::Index(1 + i * seg + (k % seg)); };
+    std::vector<geo::Index> sizes, idx;
+    for (int k = 0; k < seg; ++k)
+    {
+        sizes.insert(sizes.end(), {3, 4, 4, 4, 3});
+        idx.insert(idx.end(), {0, ring(0, k + 1), ring(0, k)});
+        for (int i = 0; i < 3; ++i)
+            idx.insert(idx.end(), {ring(i, k), ring(i, k + 1), ring(i + 1, k + 1), ring(i + 1, k)});
+        idx.insert(idx.end(), {top, ring(3, k), ring(3, k + 1)});
+    }
+    return geo::Mesh::fromPolygons(pts, sizes, idx);
+}
 } // namespace
+
+TEST_CASE("a small bolt head is laid whole at few quads, with no points left over")
+{
+    const geo::Mesh head = flangedHexagon();
+    retopo::QuadRemeshOptions o;
+    o.sharpAngle = 30.0;
+    o.method = retopo::RemeshMethod::Patches;
+    for (int target : {110, 160, 220, 400})
+    {
+        CAPTURE(target);
+        o.targetFaces = target;
+        const retopo::QuadRemeshResult r = retopo::quadRemesh(head, o);
+        REQUIRE(r.ok());
+        MESSAGE(r.metrics.summary());
+        CHECK(r.defects == 0);
+        std::set<geo::Index> used;
+        for (geo::Index e = 0; e < r.mesh.edgeCapacity(); ++e)
+            if (r.mesh.edgeValid(e))
+                used.insert({r.mesh.edgePoint(e, 0), r.mesh.edgePoint(e, 1)});
+        double reach = 0.0;
+        int loose = 0;
+        for (geo::Index p = 0; p < r.mesh.pointCapacity(); ++p)
+            if (r.mesh.pointValid(p))
+            {
+                loose += !used.contains(p);
+                reach = std::max(reach, std::hypot(r.mesh.position(p).x, r.mesh.position(p).z));
+            }
+        CHECK(loose == 0);
+        CHECK(reach == doctest::Approx(12.0).epsilon(0.01));
+    }
+}
 
 TEST_CASE("the remesh method picks patches or the flow")
 {
