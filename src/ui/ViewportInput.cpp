@@ -79,7 +79,7 @@ void ViewportWidget::mousePressEvent(QMouseEvent* e)
         return;
     }
     if (e->button() == Qt::LeftButton && !(e->modifiers() & Qt::AltModifier) &&
-        (sceneLights::clickBadge(this, e->position()) || viewSwitcherClick(e->position())))
+        (sceneLights::clickBadge(this, e->position()) || viewSwitcherClick(e->position()) || issueRowClick(e->position())))
     {
         mSwallowRelease = true;
         return;
@@ -301,6 +301,8 @@ void ViewportWidget::mouseMoveEvent(QMouseEvent* e)
     }
     if (e->buttons() == Qt::NoButton && viewportHooks::hoverDrag(e->position(), viewInfo()))
         requestFrame();
+    if (e->buttons() == Qt::NoButton && hoverIssues(e->position()))
+        return;
     // Badges follow the cursor, which otherwise only redraws the view when the hover changes.
     if (e->buttons() == Qt::NoButton && !cursorBadges::active(state(e->position())).empty())
         requestFrame();

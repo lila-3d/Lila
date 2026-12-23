@@ -244,6 +244,7 @@ lila_module(lila_ui UI
     InkPanel.cpp InkPanel.h
     RandomColors.cpp
     ViewportHud.cpp ViewportHud.h
+    HudIssues.cpp HudIssues.h
     LodDisplay.cpp LodDisplay.h
     ViewportContext.cpp ViewportContext.h
     ViewportLayout.cpp ViewportLayout.h

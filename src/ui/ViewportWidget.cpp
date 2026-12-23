@@ -315,6 +315,10 @@ bool ViewportWidget::event(QEvent* e)
         requestFrame();
     if (e->type() == QEvent::Leave)
         clearPreselect();
+    if (e->type() == QEvent::Leave)
+        hoverIssues(std::nullopt);
+    if (e->type() == QEvent::ToolTip && issueToolTip(static_cast<QHelpEvent*>(e)))
+        return true;
     if (e->type() == QEvent::FocusOut)
     {
         mTabHeld = false;
@@ -534,7 +538,7 @@ void ViewportWidget::updateCursor()
             setCursor(Qt::CrossCursor);
         return;
     }
-    if (sceneLights::badgeRect(this, width()).contains(mapFromGlobal(QCursor::pos().toPointF())))
+    if (hoveredIssueRow() || sceneLights::badgeRect(this, width()).contains(mapFromGlobal(QCursor::pos().toPointF())))
     {
         if (cursor().shape() != Qt::PointingHandCursor)
             setCursor(Qt::PointingHandCursor);
@@ -839,6 +843,7 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
     drawSoftSelectRadius(painter);
     if (hud::shown(mHudPanel, "originAxis"))
         hud::drawOriginAxis(s, painter, view);
+    drawIssueHover(s, painter);
     drawViewIndicator(painter);
     drawViewCube(painter);
     drawViewSwitcher(painter);
