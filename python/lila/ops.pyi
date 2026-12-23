@@ -167,11 +167,15 @@ def addInBetween(*objects: Any, weight: float | None = None, w: float | None = N
         weight: Where the in-between is reached. Can't be 0 or 1. Short form w. Default 0.5.
     """
 
-def addInfluence(*objects: Any) -> Any:
-    """Add joints to a skinCluster with zero weight. Their current pose becomes their bind pose.
+def addInfluence(*objects: Any, weights: str | None = None, w: str | None = None) -> Any:
+    """Add joints to skinned meshes. Give the joints and the meshes in any order (or select them). Their current pose becomes their bind pose. Returns the joints added to each mesh, without those it already had.
 
     Args:
-        objects: mesh, joints...
+        objects: meshes..., joints...
+        weights: zero | closest. zero leaves the mesh's weights as they are. closest gives the new joints weight by distance, taken from unlocked joints. Short form w. One of 'zero', 'closest'. Default 'zero'.
+
+    Examples:
+        addInfluence("Body", "upperarm_twist_l", weights="closest")
     """
 
 def addModifier(*objects: Any, kind: str | None = None, params: Any | None = None) -> Any:
@@ -8904,10 +8908,10 @@ def removeInBetween(*objects: Any, weight: float | None = None, w: float | None 
     """
 
 def removeInfluence(*objects: Any) -> Any:
-    """Remove joints from a skinCluster. Their weight goes to the remaining influences.
+    """Remove joints from skinned meshes. Give the joints and the meshes in any order (or select them). Their weight goes to each point's other influences, or to the closest parent joint left in the skin where a point has no others. Returns the joints removed from each mesh.
 
     Args:
-        objects: mesh, joints...
+        objects: meshes..., joints...
     """
 
 def removeModifier(*objects: Any) -> Any:

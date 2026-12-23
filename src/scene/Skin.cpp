@@ -1,5 +1,6 @@
 #include "scene/Skin.h"
 
+#include "ops/CommandOptions.h"
 #include "ops/Undo.h"
 #include "core/Log.h"
 #include "core/PrefStore.h"
@@ -26,6 +27,7 @@
 #include <algorithm>
 #include <map>
 #include <numeric>
+#include <set>
 #include <unordered_map>
 
 namespace lila::scene
@@ -1628,6 +1630,195 @@ void unlinkModifier(Graph& g, NodeId id)
     g.deleteNode(id);
 }
 
+/** What addInfluence and removeInfluence act on: each skinned mesh (or skinCluster) by name, and the joints. */
+struct InfluenceTargets
+{
+    std::vector<std::pair<std::string, NodeId>> skins;
+    std::vector<NodeId> joints;
+};
+
+InfluenceTargets influenceTargets(Graph& g, const Args& a, const char* cmd)
+{
+    InfluenceTargets out;
+    for (const std::string& name : withGroupMeshes(a.objects()))
+    {
+        const Node& n = nodeNamed(name, cmd);
+        if (rig::isJoint(n))
+        {
+            if (std::find(out.joints.begin(), out.joints.end(), n.id()) == out.joints.end())
+                out.joints.push_back(n.id());
+            continue;
+        }
+        const NodeId skin = skin::resolve(g, name, cmd);
+        if (std::none_of(out.skins.begin(), out.skins.end(), [&](const auto& s) { return s.second == skin; }))
+            out.skins.push_back({n.path(), skin});
+    }
+    if (out.skins.empty() || out.joints.empty())
+        throw CommandError(std::string(cmd) + ": give skinned meshes and joints");
+    return out;
+}
+
+/** The influences' bones where they were bound, so a posed rig weighs the same as one at its bind pose. */
+std::vector<SkinBone> bindBones(Graph& g, const std::vector<skin::Influence>& infs)
+{
+    std::vector<SkinBone> bones = skinBones(g, infs);
+    for (SkinBone& b : bones)
+    {
+        auto inf = std::find_if(infs.begin(), infs.end(), [&](const skin::Influence& i) { return i.index == b.index; });
+        const glm::dmat4 toBind = glm::inverse(g.node(inf->link)->as<glm::dmat4>(SkinInfluenceNode::kBindPreMatrix)) *
+                                  glm::inverse(worldOf(*g.node(inf->joint)));
+        for (auto& [a, e] : b.segments)
+        {
+            a = glm::dvec3(toBind * glm::dvec4(a, 1.0));
+            e = glm::dvec3(toBind * glm::dvec4(e, 1.0));
+        }
+    }
+    return bones;
+}
+
+/**
+ * Gives just-added influences the share a closest-distance bind would, taken from each point's unlocked weights in
+ * proportion. With weight layers it goes into the base layer.
+ */
+void weighByDistance(Graph& g, NodeId skin, const std::set<uint32_t>& added)
+{
+    const MeshPtr input = skin::inputMesh(g, skin);
+    if (!input)
+        throw CommandError("addInfluence: " + g.node(skin)->name() + " has no geometry to weigh by distance");
+    g.evaluate();
+    const std::vector<skin::Influence> infs = skin::influences(g, skin);
+    const std::vector<char> locked = skin::lockMask(infs);
+    const int maxInf = skin::maxInfluencesOf(g, skin);
+    const geo::Mesh world = worldCopy(*input, g.node(skin)->as<glm::dmat4>(SkinClusterNode::kGeomMatrix));
+    const WeightTable closest = closestWeights(world, bindBones(g, infs), maxInf, 4.0, nullptr);
+
+    auto l = skin::layers(g, skin);
+    const bool layered = l && !l->layers.empty();
+    auto next = layered ? std::make_shared<SkinLayers>(*l) : nullptr;
+    WeightTable flat;
+    if (!layered)
+        flat = skin::table(g, skin);
+    WeightTable& t = layered ? next->layers[0].weights : flat;
+
+    // Distance weights never reach zero, so without a floor every point on the mesh would change.
+    constexpr float kLeastShare = 0.01f;
+    for (size_t p = 0; p < std::min(t.points.size(), closest.points.size()); ++p)
+    {
+        float share = 0.0f, free = 0.0f;
+        for (const WeightTable::Entry& e : closest.points[p])
+            if (added.contains(e.first) && e.second >= kLeastShare)
+                share += e.second;
+        auto isLocked = [&](uint32_t i) { return i < locked.size() && locked[i]; };
+        for (const WeightTable::Entry& e : t.points[p])
+            if (!isLocked(e.first))
+                free += e.second;
+        if (share <= 0.0f || free <= 0.0f)
+            continue;
+        for (WeightTable::Entry& e : t.points[p])
+            if (!isLocked(e.first))
+                e.second *= 1.0f - std::min(share, 1.0f);
+        for (const WeightTable::Entry& e : closest.points[p])
+            if (added.contains(e.first) && e.second >= kLeastShare)
+                t.points[p].push_back({e.first, e.second * free});
+        for (const WeightTable::Entry& e : t.points[p])
+            if (!isLocked(e.first))
+                t.markAutomatic(p, e.first);
+        t.prune(p, maxInf, 1e-4f, locked);
+    }
+    if (layered)
+    {
+        skin::setLayers(g, skin, next);
+        skin::setWeights(g, skin, skin::composite(*next, next->layers[0].weights.points.size(), maxInf));
+    }
+    else
+        skin::setWeights(g, skin, flat);
+}
+
+/** The influence that takes weight a removed joint leaves behind: its closest parent among those kept, else the first. */
+uint32_t heirOf(const Graph& g, const std::vector<skin::Influence>& kept, NodeId joint)
+{
+    for (const bool allowLocked : {false, true})
+    {
+        for (NodeId up = g.parent(joint); up != kNoNode; up = g.parent(up))
+            for (const skin::Influence& i : kept)
+                if (i.joint == up && (allowLocked || !i.locked))
+                    return i.index;
+        for (const skin::Influence& i : kept)
+            if (allowLocked || !i.locked)
+                return i.index;
+    }
+    return kept.front().index;
+}
+
+/** Takes the influences `gone` picks out of a skin. At least one must stay. */
+void removeInfluences(Graph& g, NodeId skin, const std::function<bool(const skin::Influence&)>& gone)
+{
+    const std::vector<skin::Influence> infs = skin::influences(g, skin);
+    const std::vector<char> locked = skin::lockMask(infs);
+    std::vector<skin::Influence> kept;
+    std::map<uint32_t, uint32_t> heirs;
+    std::copy_if(infs.begin(), infs.end(), std::back_inserter(kept), [&](const skin::Influence& i) { return !gone(i); });
+    for (const skin::Influence& i : infs)
+        if (gone(i))
+            heirs[i.index] = heirOf(g, kept, i.joint);
+
+    WeightTable t = skin::table(g, skin);
+    auto total = [&](size_t p) {
+        float sum = 0.0f;
+        for (const WeightTable::Entry& e : t.points[p])
+            sum += e.second;
+        return sum;
+    };
+    for (size_t p = 0; p < t.points.size(); ++p)
+    {
+        auto& pt = t.points[p];
+        const float before = total(p);
+        float most = 0.0f;
+        uint32_t heir = 0;
+        for (const WeightTable::Entry& e : pt)
+            if (auto h = heirs.find(e.first); h != heirs.end() && e.second > most)
+            {
+                most = e.second;
+                heir = h->second;
+            }
+        if (std::erase_if(pt, [&](const WeightTable::Entry& e) { return heirs.contains(e.first); }) == 0)
+            continue;
+        t.normalize(p, locked);
+        // Normalizing can't fill a point left with nothing, or with locked joints only.
+        const float missing = before - total(p);
+        if (most <= 0.0f || missing <= 1e-5f)
+            continue;
+        auto it = std::find_if(pt.begin(), pt.end(), [&](const WeightTable::Entry& e) { return e.first == heir; });
+        if (it != pt.end())
+            it->second += missing;
+        else
+            pt.push_back({heir, missing});
+        t.markAutomatic(p, heir);
+    }
+    if (auto l = skin::layers(g, skin))
+    {
+        auto next = std::make_shared<SkinLayers>(*l);
+        for (SkinLayer& layer : next->layers)
+            for (size_t p = 0; p < layer.weights.points.size(); ++p)
+                if (std::erase_if(layer.weights.points[p], [&](const WeightTable::Entry& e) { return heirs.contains(e.first); }))
+                    layer.weights.normalize(p, locked);
+        skin::setLayers(g, skin, next);
+    }
+    for (const skin::Influence& i : infs)
+    {
+        if (!gone(i))
+            continue;
+        // Splice the link out of the chain.
+        auto prev = g.source({i.link, SkinInfluenceNode::kPrevious, -1});
+        auto dsts = g.destinations({i.link, SkinInfluenceNode::kLink, -1});
+        g.deleteNode(i.link);
+        if (prev)
+            for (const PlugRef& d : dsts)
+                g.connect(*prev, d);
+    }
+    skin::setWeights(g, skin, t);
+}
+
 void registerSkinCommandsImpl()
 {
     using T = ArgType;
@@ -2100,84 +2291,89 @@ void registerSkinCommandsImpl()
 
     ops::registerCommand({
         .name = "addInfluence",
-        .doc = "Add joints to a skinCluster with zero weight. Their current pose becomes their bind pose.",
-        .positionalDoc = "mesh, joints...",
-        .run = [](const Args& a) -> json {
-            Graph& g = graph();
-            auto objs = a.objects();
-            NodeId skin = kNoNode;
-            std::vector<NodeId> joints;
-            for (const std::string& name : objs)
-            {
-                Node& n = nodeNamed(name, "addInfluence");
-                if (rig::isJoint(n))
-                    joints.push_back(n.id());
-                else
-                    skin = skin::resolve(g, name, "addInfluence");
-            }
-            if (skin == kNoNode || joints.empty())
-                throw CommandError("addInfluence: give a skinned mesh and joints");
-            for (NodeId j : joints)
-                skin::addInfluence(g, skin, j);
-            return nullptr;
+        .doc = "Add joints to skinned meshes. Give the joints and the meshes in any order (or select them). "
+               "Their current pose becomes their bind pose. Returns the joints added to each mesh, without those it already had.",
+        .positionalDoc = "meshes..., joints...",
+        .flags = {
+            {"weights", "w", T::String, "zero",
+             "zero | closest. zero leaves the mesh's weights as they are. closest gives the new joints weight by distance, taken "
+             "from unlocked joints.",
+             {"zero", "closest"}},
         },
-    });
-
-    ops::registerCommand({
-        .name = "removeInfluence",
-        .doc = "Remove joints from a skinCluster. Their weight goes to the remaining influences.",
-        .positionalDoc = "mesh, joints...",
         .run = [](const Args& a) -> json {
             LILA_ZONE();
 
             Graph& g = graph();
-            NodeId skin = kNoNode;
-            std::vector<std::string> joints;
-            for (const std::string& name : a.objects())
+            const std::string weights = a.get<std::string>("weights");
+            if (weights != "zero" && weights != "closest")
+                throw CommandError("addInfluence: weights must be zero or closest");
+            const InfluenceTargets t = influenceTargets(g, a, "addInfluence");
+            json out = json::object();
+            for (const auto& [mesh, skin] : t.skins)
             {
-                Node& n = nodeNamed(name, "removeInfluence");
-                if (rig::isJoint(n))
-                    joints.push_back(name);
-                else
-                    skin = skin::resolve(g, name, "removeInfluence");
+                json& added = out[mesh] = json::array();
+                const std::vector<skin::Influence> had = skin::influences(g, skin);
+                std::set<uint32_t> indices;
+                for (NodeId j : t.joints)
+                {
+                    if (std::any_of(had.begin(), had.end(), [&](const skin::Influence& i) { return i.joint == j; }))
+                        continue;
+                    indices.insert(skin::addInfluence(g, skin, j));
+                    added.push_back(g.path(j));
+                }
+                if (weights == "closest" && !indices.empty())
+                    weighByDistance(g, skin, indices);
             }
-            if (skin == kNoNode || joints.empty())
-                throw CommandError("removeInfluence: give a skinned mesh and joints");
-            auto infs = skin::influences(g, skin);
-            WeightTable t = skin::table(g, skin);
-            auto locked = skin::lockMask(infs);
-            for (const std::string& j : joints)
+            if (weights == "closest")
+                skin::reportAutomatic(g);
+            return out;
+        },
+        .examples = {"addInfluence(\"Body\", \"upperarm_twist_l\", weights=\"closest\")"},
+    });
+    {
+        ops::options::Override o;
+        o.choices["weights"] = {{"zero", "Zero"}, {"closest", "Closest"}};
+        o.choiceDocs["weights"] = {{"zero", "The mesh's weights stay as they are. Paint the new joints yourself."},
+                                   {"closest", "The new joints take weight near them from the joints that aren't locked."}};
+        ops::options::setOverride("addInfluence", std::move(o));
+    }
+
+    ops::registerCommand({
+        .name = "removeInfluence",
+        .doc = "Remove joints from skinned meshes. Give the joints and the meshes in any order (or select them). Their weight "
+               "goes to each point's other influences, or to the closest parent joint left in the skin where a point has no "
+               "others. Returns the joints removed from each mesh.",
+        .positionalDoc = "meshes..., joints...",
+        .run = [](const Args& a) -> json {
+            LILA_ZONE();
+
+            Graph& g = graph();
+            const InfluenceTargets t = influenceTargets(g, a, "removeInfluence");
+            auto given = [&](const skin::Influence& i) { return std::find(t.joints.begin(), t.joints.end(), i.joint) != t.joints.end(); };
+            for (NodeId j : t.joints)
+                if (std::none_of(t.skins.begin(), t.skins.end(), [&](const auto& s) {
+                        const auto infs = skin::influences(g, s.second);
+                        return std::any_of(infs.begin(), infs.end(), [&](const skin::Influence& i) { return i.joint == j; });
+                    }))
+                    throw CommandError("removeInfluence: " + g.path(j) + " is not an influence");
+            for (const auto& [mesh, skin] : t.skins)
             {
-                auto it = std::find_if(infs.begin(), infs.end(), [&](const skin::Influence& i) { return i.name == j; });
-                if (it == infs.end())
-                    throw CommandError("removeInfluence: " + j + " is not an influence");
-                for (size_t p = 0; p < t.points.size(); ++p)
-                {
-                    std::erase_if(t.points[p], [&](const WeightTable::Entry& e) { return e.first == it->index; });
-                    t.normalize(p, locked);
-                }
-                if (auto l = skin::layers(g, skin))
-                {
-                    auto next = std::make_shared<SkinLayers>(*l);
-                    for (SkinLayer& layer : next->layers)
-                        for (size_t p = 0; p < layer.weights.points.size(); ++p)
-                        {
-                            std::erase_if(layer.weights.points[p], [&](const WeightTable::Entry& e) { return e.first == it->index; });
-                            layer.weights.normalize(p, locked);
-                        }
-                    skin::setLayers(g, skin, next);
-                }
-                // Splice the link out of the chain.
-                auto prev = g.source({it->link, SkinInfluenceNode::kPrevious, -1});
-                auto dsts = g.destinations({it->link, SkinInfluenceNode::kLink, -1});
-                g.deleteNode(it->link);
-                if (prev)
-                    for (const PlugRef& d : dsts)
-                        g.connect(*prev, d);
+                const auto infs = skin::influences(g, skin);
+                if (std::all_of(infs.begin(), infs.end(), given))
+                    throw CommandError("removeInfluence: " + mesh + " would have no influences left. Use unbindSkin instead");
             }
-            skin::setWeights(g, skin, t);
+            json out = json::object();
+            for (const auto& [mesh, skin] : t.skins)
+            {
+                json& removed = out[mesh] = json::array();
+                for (const skin::Influence& i : skin::influences(g, skin))
+                    if (given(i))
+                        removed.push_back(g.path(i.joint));
+                if (!removed.empty())
+                    removeInfluences(g, skin, given);
+            }
             skin::reportAutomatic(g);
-            return nullptr;
+            return out;
         },
     });
 

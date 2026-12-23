@@ -457,6 +457,34 @@ void command(const char* name, nlohmann::json args = nlohmann::json::object())
     actions::run({{"command", name}, {"args", std::move(args)}});
 }
 
+/** Runs addInfluence or removeInfluence on the selection and says what changed on each mesh. */
+void editInfluences(const char* name, const char* done, const char* nothing)
+{
+    try
+    {
+        const nlohmann::json r = ops::execute(name, ops::options::callWith(name));
+        QStringList lines;
+        for (const auto& [mesh, joints] : r.items())
+        {
+            const QString shortName = QString::fromStdString(mesh).section('|', -1);
+            lines << (joints.empty() ? QString("%1: %2").arg(shortName, nothing)
+                                     : QString("%1: %2 %3 %4").arg(shortName, done).arg(joints.size()).arg(joints.size() == 1 ? "influence" : "influences"));
+        }
+        constexpr int kMaxLines = 8;
+        if (lines.size() > kMaxLines)
+        {
+            const qsizetype more = lines.size() - kMaxLines;
+            lines = lines.first(kMaxLines);
+            lines << QString("and %1 more").arg(more);
+        }
+        viewportToast::showActive(lines.join('\n'), 3000);
+    }
+    catch (const std::exception& e)
+    {
+        viewportToast::showActive(QString::fromStdString(e.what()), 4000, viewportToast::Kind::Warning);
+    }
+}
+
 void registerRigActions()
 {
     auto add = [](const char* id, const char* label, std::function<void()> fn, const char* python, const char* doc) {
@@ -477,6 +505,14 @@ void registerRigActions()
         "skinCluster(method=\"heatmap\")", "Binds like Bind Skin, but ignores bones hidden behind the surface and smooths the weights.");
     add("rig.unbindSkin", "Unbind Skin", [] { command("unbindSkin"); }, "unbindSkin()",
         "Removes the selected mesh's skinning. The mesh returns to its bind shape.");
+    add("rig.addInfluence", "Add Influences", [] { editInfluences("addInfluence", "added", "already had these joints"); }, "addInfluence()",
+        "Adds the selected joints to the skin of every selected mesh. Go to the bind pose first: each joint binds where it is now. "
+        "The option box picks whether they start at zero weight or take some by distance.");
+    add("rig.removeInfluence", "Remove Influences", [] { editInfluences("removeInfluence", "removed", "didn't have these joints"); }, "removeInfluence()",
+        "Takes the selected joints out of the skin of every selected mesh. Their weight goes to the joints left.");
+    for (const char* id : {"rig.addInfluence", "rig.removeInfluence"})
+        if (Action* a = actions::registry().find(id))
+            a->keywords = {"influence", "joint", "bone", "skin cluster", "skinCluster"};
     add("rig.goToBindPose", "Go to Bind Pose", [] { command("goToBindPose"); }, "goToBindPose()",
         "Puts the selected skinned mesh's joints, or the selected joint's whole skeleton, back where they were when bound.");
     add("rig.paintWeights", "Paint Skin Weights", [] { startWeightPaint(); }, "", "Paint how strongly each joint moves the selected skinned mesh.");
@@ -548,7 +584,8 @@ void registerRigActions()
             }
         },
         "importSkinWeights(data=...)", "Puts weights from the clipboard onto the selected skinned mesh, by point id, closest point or UV.");
-    for (auto [id, cmd] : {std::pair{"rig.copySkinWeights", "copySkinWeights"}, {"rig.pasteSkinWeights", "importSkinWeights"}})
+    for (auto [id, cmd] : {std::pair{"rig.copySkinWeights", "copySkinWeights"}, {"rig.pasteSkinWeights", "importSkinWeights"},
+                           {"rig.addInfluence", "addInfluence"}})
         if (Action* a = actions::registry().find(id))
             a->command = cmd;
     add("rig.normalizeWeights", "Normalize Weights", [] { command("normalizeWeights"); }, "normalizeWeights()",
