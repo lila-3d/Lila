@@ -10327,7 +10327,7 @@ def selectLoop(ring: bool | None = None) -> Any:
     """Extend the selection to full loops (or rings with ring=True): edges along their own loops, vertices along the loops of the edges joining them, faces along the face loops crossing the edges they share.
 
     Args:
-        ring: Select rings instead of loops. Faces have no ring and take their loops. Default False.
+        ring: Select rings instead of loops. A ring that spirals stops after one trip round the mesh. Faces have no ring and take their loops. Default False.
     """
 
 def selectLoopThrough(*objects: Any, edge: int | None = None, ring: bool | None = None, faces: bool | None = None, add: bool | None = None, deselect: bool | None = None, toggle: bool | None = None, symmetric: bool | None = None) -> Any:
@@ -10336,7 +10336,7 @@ def selectLoopThrough(*objects: Any, edge: int | None = None, ring: bool | None 
     Args:
         objects: mesh.
         edge: The edge the loop runs through.
-        ring: The edge ring instead of the loop. Default False.
+        ring: The edge ring instead of the loop. A ring that spirals stops after one trip round the mesh. Default False.
         faces: The faces of the edge's ring: the face loop crossing the edge. Default False.
         add: Add to the selection. Default False.
         deselect: Remove from the selection. Default False.
