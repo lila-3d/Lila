@@ -360,3 +360,48 @@ TEST_CASE("Channel Box: a deformer's handle and a lattice list the deformers the
     CHECK(table->item(ffd, 1)->text() == "hat");
     CHECK(rowOf(table, "Interpolation") > ffd);
 }
+
+TEST_CASE("Channel Box: an input's channel edits the matching input of every selected object")
+{
+    cbCmd("newScene");
+    Graph& g = Graph::current();
+    const std::string root = cbCmd("joint", {{"name", "root"}}).get<std::string>();
+    std::vector<NodeId> skins;
+    for (const char* name : {"a", "b", "c"})
+    {
+        cbCmd("polyCube", {{"name", name}});
+        cbCmd("skinCluster", {{"args", {root, name}}});
+        skins.push_back(skin::find(g, g.find(name)->id()));
+        REQUIRE(skins.back() != kNoNode);
+    }
+    cbCmd("polyCube", {{"name", "unskinned"}});
+    av::setLead(kNoNode);
+    av::setChannelBoxEditsAll(true);
+    ui::ChannelBox box;
+    box.resize(300, 900);
+    box.show();
+    auto* table = box.findChild<QTableWidget*>();
+    auto method = [&](int i) { return cbCmd("getAttr", {{"args", {g.node(skins[size_t(i)])->path() + ".skinningMethod"}}}); };
+    const json linear = method(0);
+
+    cbCmd("select", {{"args", {"c", "unskinned", "b", "a"}}});
+    cbSettle();
+    typeValue(table, "Skinning Method", "1");
+    CHECK(method(0) != linear);
+    CHECK(method(1) == method(0));
+    CHECK(method(2) == method(0));
+    cbCmd("undo");
+    for (int i = 0; i < 3; ++i)
+        CHECK(method(i) == linear);
+
+    av::setChannelBoxEditsAll(false);
+    typeValue(table, "Skinning Method", "1");
+    CHECK(method(0) != linear);
+    CHECK(method(1) == linear);
+    av::setMultiEditForced(true);
+    typeValue(table, "Skinning Method", "1");
+    av::setMultiEditForced(false);
+    CHECK(method(1) != linear);
+    CHECK(method(2) != linear);
+    av::setChannelBoxEditsAll(true);
+}

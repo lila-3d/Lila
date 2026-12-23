@@ -729,7 +729,7 @@ ChannelBox::ChannelBox(QWidget* parent) : QWidget(parent)
             if (item->column() != 0 || item->row() >= int(mRows.size()) || !isChannel(mRows[item->row()]))
                 continue;
             const Row& row = mRows[item->row()];
-            for (const std::string& name : row.node ? ownPaths(row) : allTargets())
+            for (const std::string& name : rowPaths(row, allTargets()))
                 if (hasPlug(g, name + "." + row.attr))
                     plugs.push_back(name + "." + row.attr);
         }
@@ -1323,10 +1323,10 @@ void ChannelBox::noteEdit(const Row& row)
         return;
     }
     Graph& g = Graph::current();
-    if (row.node || g.selection().size() < 2 || attrView::channelBoxEditsAll() || !attrView::hintEnabled())
+    if (g.selection().size() < 2 || attrView::channelBoxEditsAll() || !attrView::hintEnabled())
         return;
     int holders = 0;
-    for (const std::string& path : allTargets())
+    for (const std::string& path : rowPaths(row, allTargets()))
         holders += hasPlug(g, path + "." + row.attr) ? 1 : 0;
     const scene::Node* n = g.node(mNode);
     if (holders < 2 || !n)
@@ -1499,6 +1499,85 @@ std::vector<std::string> ChannelBox::ownPaths(const Row& r)
     return out;
 }
 
+namespace
+{
+/** The nodes under INPUTS for a mesh: modifiers top first, then the generator. Empty for anything else. */
+std::vector<scene::NodeId> inputsOf(Graph& g, scene::NodeId lead)
+{
+    const scene::Node* n = g.node(lead);
+    if (!n || !n->type().isA("mesh"))
+        return {};
+    std::vector<scene::NodeId> inputs = scene::modifiers::stack(g, lead);
+    std::reverse(inputs.begin(), inputs.end());
+    // The node feeding the bottom of the stack (a generator such as polyCube) comes last, like Maya's INPUTS.
+    scene::PlugRef bottom = inputs.empty() ? scene::PlugRef{lead, scene::MeshNode::kInMesh, -1}
+                                           : scene::PlugRef{inputs.back(), 0, -1};
+    if (auto src = g.source(bottom); src && g.node(src->node) && !g.node(src->node)->type().dag)
+    {
+        inputs.push_back(src->node);
+        if (const scene::Node* strap = g.node(src->node); strap->type().name == "curveStrap")
+            if (const scene::Node* path = curve::strapPathNodeOf(g, *strap))
+                inputs.push_back(path->id());
+    }
+    return inputs;
+}
+
+/**
+ * The node on another mesh that stands for an input of lead: the same type at the same place among inputs of that type,
+ * and for a morph target the one with the same name. kNoNode when the mesh has none.
+ */
+scene::NodeId matchingInput(Graph& g, scene::NodeId lead, scene::NodeId input, scene::NodeId other)
+{
+    const std::vector<scene::NodeId> mine = inputsOf(g, lead);
+    const std::vector<scene::NodeId> theirs = inputsOf(g, other);
+    auto sameKind = [&](scene::NodeId like) {
+        const std::string& type = g.node(like)->type().name;
+        auto isType = [&](scene::NodeId id) { return g.node(id) && g.node(id)->type().name == type; };
+        auto skip = std::count_if(mine.begin(), std::find(mine.begin(), mine.end(), like), isType);
+        for (scene::NodeId id : theirs)
+            if (isType(id) && skip-- == 0)
+                return id;
+        return scene::kNoNode;
+    };
+    if (std::find(mine.begin(), mine.end(), input) != mine.end())
+        return sameKind(input);
+    for (scene::NodeId id : mine)
+    {
+        if (!g.node(id) || !g.node(id)->type().isA("morph"))
+            continue;
+        const std::vector<scene::NodeId> targets = scene::morphs::targetNodes(g, id);
+        if (std::find(targets.begin(), targets.end(), input) == targets.end())
+            continue;
+        const scene::NodeId morph = sameKind(id);
+        if (morph == scene::kNoNode)
+            return scene::kNoNode;
+        const auto name = g.node(input)->as<std::string>(scene::morphs::kMorphName);
+        for (scene::NodeId t : scene::morphs::targetNodes(g, morph))
+            if (g.node(t)->as<std::string>(scene::morphs::kMorphName) == name)
+                return t;
+    }
+    return scene::kNoNode;
+}
+} // namespace
+
+std::vector<std::string> ChannelBox::rowPaths(const Row& r, const std::vector<std::string>& objects) const
+{
+    if (!r.node)
+        return objects;
+    Graph& g = Graph::current();
+    std::vector<std::string> out = ownPaths(r);
+    for (const std::string& path : objects)
+    {
+        const scene::Node* object = findNode(path);
+        if (!object || object->id() == mNode)
+            continue;
+        const scene::Node* match = g.node(matchingInput(g, mNode, r.node, object->id()));
+        if (match && std::find(out.begin(), out.end(), match->path()) == out.end())
+            out.push_back(match->path());
+    }
+    return out;
+}
+
 std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
 {
     std::vector<Row> rows;
@@ -1563,22 +1642,7 @@ std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
         for (size_t i = first; i < rows.size(); ++i)
             rows[i].peers.assign(same.begin() + 1, same.end());
     }
-    if (!n->type().isA("mesh"))
-        return rows;
-
-    std::vector<scene::NodeId> inputs = scene::modifiers::stack(g, lead);
-    std::reverse(inputs.begin(), inputs.end());
-    // The node feeding the bottom of the stack (a generator such as polyCube) comes last, like Maya's INPUTS.
-    scene::PlugRef bottom = inputs.empty() ? scene::PlugRef{lead, scene::MeshNode::kInMesh, -1}
-                                           : scene::PlugRef{inputs.back(), 0, -1};
-    if (auto src = g.source(bottom); src && g.node(src->node) && !g.node(src->node)->type().dag)
-    {
-        inputs.push_back(src->node);
-        if (const scene::Node* strap = g.node(src->node); strap->type().name == "curveStrap")
-            if (const scene::Node* path = curve::strapPathNodeOf(g, *strap))
-                inputs.push_back(path->id());
-    }
-    for (scene::NodeId id : inputs)
+    for (scene::NodeId id : inputsOf(g, lead))
     {
         scene::Node* in = g.node(id);
         if (!in)
@@ -1945,7 +2009,7 @@ void ChannelBox::apply(const Row& row, const QString& text)
         return;
     }
     Graph& g = Graph::current();
-    std::vector<std::string> names = row.node ? ownPaths(row) : targets();
+    std::vector<std::string> names = rowPaths(row, targets());
     for (const std::string& name : names)
     {
         scene::Node* n = findNode(name);
@@ -2171,9 +2235,7 @@ void ChannelBox::beginScrub(QPoint pos)
         return;
     Graph& g = Graph::current();
     for (int r : s.rows)
-        for (const std::string& name : mRows[r].point >= 0 ? std::vector<std::string>{}
-                                       : mRows[r].node     ? ownPaths(mRows[r])
-                                                           : targets())
+        for (const std::string& name : mRows[r].point >= 0 ? std::vector<std::string>{} : rowPaths(mRows[r], targets()))
         {
             try
             {
@@ -2343,7 +2405,7 @@ void ChannelBox::resetRows(const std::vector<int>& rows)
                 continue;
             const Row& row = mRows[r];
             bool any = false;
-            for (const std::string& name : row.node ? ownPaths(row) : targets())
+            for (const std::string& name : rowPaths(row, targets()))
             {
                 try
                 {
@@ -2490,10 +2552,9 @@ void ChannelBox::pasteValues()
                         set(name + "." + c.attr, c.value);
                 continue;
             }
-            // Input nodes are per object: paste onto the matching input shown here.
             for (const Row& row : mRows)
                 if (row.node && !row.header && row.attr == c.attr && g.node(row.node) && g.node(row.node)->type().name == c.inputType)
-                    for (const std::string& name : ownPaths(row))
+                    for (const std::string& name : rowPaths(row, targets()))
                         set(name + "." + c.attr, c.value);
         }
     else
@@ -2511,7 +2572,7 @@ void ChannelBox::pasteValues()
                 continue;
             for (const Row& row : mRows)
                 if (row.node && !row.header && row.attr == attr && g.node(row.node))
-                    for (const std::string& name : ownPaths(row))
+                    for (const std::string& name : rowPaths(row, targets()))
                         if (auto v = parsed(name + "." + attr, value))
                             set(name + "." + attr, *v);
         }
