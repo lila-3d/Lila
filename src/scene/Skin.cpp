@@ -1038,11 +1038,11 @@ PaintOutcome paintPoint(WeightTable& t, size_t p, PaintMode mode, bool invert, f
     if (std::abs(delta) < 1e-7f)
         return want < old ? PaintOutcome::NowhereToGo : PaintOutcome::Unchanged;
 
-    // Slots: the painted influence may arrive or leave, the receiver may arrive or empty.
+    // Slots: the painted influence may arrive or leave, and so may the one joint it trades weight with.
     int slots = present + (old <= 0.0f && next > 0.0f) - (old > 0.0f && next <= 0.0f);
-    if (hasReceiver)
+    if (partners.size() == 1)
     {
-        const float rw = t.get(p, receiver), rNext = rw - delta;
+        const float rw = t.get(p, partners[0]), rNext = rw - delta;
         slots += (rw <= 0.0f && rNext > 1e-6f) - (rw > 0.0f && rNext <= 1e-6f);
     }
     if (o.maxInfluences > 0 && slots > o.maxInfluences && (o.strict || hasReceiver))
