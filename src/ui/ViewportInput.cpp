@@ -638,6 +638,14 @@ bool ViewportWidget::selectLoopAt(QPointF at, Qt::KeyboardModifiers mods)
             const scene::componentPick::Hover& prev = mClicked[0] == h ? mClicked[1] : mClicked[0];
             std::optional<uint32_t> from;
             const auto selectedNow = scene::components::selected(h.node, mode);
+            // An anchor whose whole loop is selected was double-clicked, so the next edge adds another loop beside it.
+            auto ringFrom = [&](uint32_t anchor) {
+                if (std::ranges::count(geo::edgeRingTurn(*mesh, h.id), anchor) == 0)
+                    return false;
+                const auto loop = scene::isolation::clipLoop(*mesh, scene::isolation::activeVisibility(h.node, *mesh), geo::edgeLoop(*mesh, anchor),
+                                                             anchor, ComponentMode::Edge, false);
+                return loop.size() < 2 || !std::ranges::all_of(loop, [&](uint32_t e) { return std::ranges::binary_search(selectedNow, e); });
+            };
             // A click from before a marquee or deselect can be stale, so the anchor must still be selected.
             if (prev.node == h.node && prev.mode == mode && prev.id != h.id && std::ranges::binary_search(selectedNow, prev.id))
                 from = prev.id;
@@ -659,8 +667,9 @@ bool ViewportWidget::selectLoopAt(QPointF at, Qt::KeyboardModifiers mods)
                 addConnected();
                 return true;
             }
-            // Like Maya, a second edge adds its own loop unless it shares one with the first, then only the run between them.
-            if (mode == ComponentMode::Edge && std::ranges::count(geo::edgeLoop(*mesh, h.id), *from) == 0)
+            // A second edge on the loop or ring of the one clicked before it adds the run between them, any other edge its own loop.
+            if (mode == ComponentMode::Edge && std::ranges::count(geo::edgeLoop(*mesh, h.id), *from) == 0 &&
+                !(*from == prev.id && ringFrom(prev.id)))
             {
                 ops::execute("selectLoopThrough", {{"args", {n->path()}}, {"edge", h.id}, {"add", true}, {"symmetric", symmetric}}, CallSource::UI);
                 return true;
