@@ -180,6 +180,39 @@ TEST_CASE("transfer attributes onto several frozen copies elsewhere keeps the so
         }
 }
 
+TEST_CASE("copying from one mesh to others takes selected groups as the meshes under them")
+{
+    run("newScene");
+    auto cube = [](const char* name, double size) -> std::string {
+        return run("polyCube", {{"name", name}, {"generator", false}, {"width", size}, {"height", size}, {"depth", size}})[0];
+    };
+    auto width = [](const std::string& name) { return run("meshInfo", {{"args", {name}}})["boundsMax"][0].get<double>() * 2.0; };
+    std::string a = cube("A", 10), b = cube("B", 20), c = cube("C", 30), src = cube("Src", 40);
+    std::string inner = run("group", {{"args", {b, c}}, {"name", "Inner"}});
+    std::string outer = run("group", {{"args", {a, inner, src}}, {"name", "Outer"}});
+    std::string empty = run("createNode", {{"args", {"transform"}}, {"name", "Empty"}});
+    const json call = {{"uvs", false}, {"positions", true}, {"sampleSpace", "component"}};
+
+    // The groups come first, but the source is the first mesh selected.
+    run("select", {{"args", {outer, inner, empty, src, a}}});
+    run("transferAttributes", call);
+    for (const std::string& n : {a, b, c, src})
+        CHECK(width(n) == doctest::Approx(40.0));
+    run("undo");
+    CHECK(width(b) == doctest::Approx(20.0));
+
+    // A named group is a target too.
+    json named = call;
+    named["args"] = {src, inner};
+    run("transferAttributes", named);
+    CHECK(width(a) == doctest::Approx(10.0));
+    CHECK(width(c) == doctest::Approx(40.0));
+
+    // Only a group: nothing says which mesh is the source.
+    run("select", {{"args", {outer}}});
+    CHECK_THROWS_AS(run("transferAttributes", call), CommandError);
+}
+
 TEST_CASE("boolean difference cuts a closed hole")
 {
     run("newScene");

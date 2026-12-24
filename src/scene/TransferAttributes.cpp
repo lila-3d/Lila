@@ -958,7 +958,7 @@ void registerTransferCommands()
              "edges, as the faces they touch) are used, else every face."},
         },
         .run = [](const Args& a) -> json {
-            auto objs = a.objects();
+            auto objs = sourceAndTargets(a, "transferAttributes");
             if (objs.size() < 2)
                 throw CommandError("transferAttributes: give a source and at least one target");
             Graph& g = Graph::current();

@@ -2022,10 +2022,12 @@ void registerSkinCommandsImpl()
             LILA_ZONE();
 
             Graph& g = graph();
-            auto objs = a.objects();
+            std::vector<std::string> objs;
             std::map<std::string, std::vector<uint32_t>> only;
             if (a.positional.empty())
                 only = copyOntoPicked(g, objs);
+            if (objs.empty())
+                objs = sourceAndTargets(a, "copySkinWeights");
             if (objs.size() < 2)
                 throw CommandError("copySkinWeights: select the mesh to copy from, then the meshes to copy to");
             const std::string uvSet = a.get<std::string>("uvSet", "uv0");
