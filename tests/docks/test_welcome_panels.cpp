@@ -29,6 +29,7 @@
 #include <QScrollBar>
 #include <QSplitter>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
 #include <QTreeWidget>
@@ -116,6 +117,85 @@ TEST_CASE("welcome dialog groups example cards under headers that remember being
     CHECK((!recent || !recent->isVisible()));
     delete welcome.data();
     delete recent.data();
+}
+
+TEST_CASE("recent scenes: right-click removes a scene from the list and the pref, and keeps the file")
+{
+    QTemporaryDir dir;
+    json files = json::array();
+    for (const char* name : {"first.lila", "second.lila"})
+    {
+        QFile f(dir.filePath(name));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        files.push_back(f.fileName().toStdString());
+    }
+    for (const bool full : {true, false})
+    {
+        CAPTURE(full);
+        int opened = 0;
+        PrefStore::get().set("general", "/recentFiles", files);
+        QPointer<ui::StartupDialog> dialog = new ui::StartupDialog({.open = [&opened](const std::filesystem::path&) { ++opened; }}, full, nullptr);
+        dialog->present();
+        pump();
+        auto* list = dialog->findChild<QTreeWidget*>("startupRecent");
+        REQUIRE(list);
+        REQUIRE(list->topLevelItemCount() == 2);
+
+        const QPoint at = list->visualItemRect(list->topLevelItem(1)).center();
+        const QPointF global = list->viewport()->mapToGlobal(QPointF(at));
+        const auto click = [&](Qt::MouseButton button) {
+            QMouseEvent press(QEvent::MouseButtonPress, at, global, button, button, Qt::NoModifier);
+            QApplication::sendEvent(list->viewport(), &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, at, global, button, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(list->viewport(), &release);
+        };
+        click(Qt::RightButton);
+        pump();
+        REQUIRE(dialog);
+        REQUIRE(dialog->isVisible());
+        REQUIRE(opened == 0);
+
+        bool found = false;
+        QTimer::singleShot(0, [&found] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!menu)
+                return;
+            for (QAction* a : menu->actions())
+                if (a->text() == "Remove from Recents")
+                {
+                    found = true;
+                    menu->setActiveAction(a);
+                    QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                    QApplication::sendEvent(menu, &enter);
+                    return;
+                }
+            menu->close();
+        });
+        QContextMenuEvent rightClick(QContextMenuEvent::Mouse, at, global.toPoint());
+        QApplication::sendEvent(list->viewport(), &rightClick);
+        pump();
+
+        CHECK(found);
+        REQUIRE(dialog);
+        CHECK(dialog->isVisible());
+        CHECK(list->topLevelItemCount() == 1);
+        CHECK(PrefStore::get().value("general", "/recentFiles", json::array()) == json::array({files[0]}));
+        CHECK(QFile::exists(dir.filePath("second.lila")));
+
+        // A left click still opens.
+        PrefStore::get().set("general", "/recentFiles", files);
+        delete dialog;
+        dialog = new ui::StartupDialog({.open = [&opened](const std::filesystem::path&) { ++opened; }}, full, nullptr);
+        dialog->present();
+        pump();
+        list = dialog->findChild<QTreeWidget*>("startupRecent");
+        REQUIRE(list);
+        click(Qt::LeftButton);
+        pump();
+        CHECK(opened == 1);
+        delete dialog;
+    }
+    PrefStore::get().set("general", "/recentFiles", json::array());
 }
 
 TEST_CASE("recent scenes: a scene opening while the right-click menu is up deletes the dialog and its menu safely")
