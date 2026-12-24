@@ -2134,7 +2134,7 @@ def copyModifiers(*objects: Any) -> Any:
     """
 
 def copySkinWeights(*objects: Any, surfaceAssociation: str | None = None, space: str | None = None, joints: str | None = None, uvSet: str | None = None, vertices: Sequence[Any] | None = None, sa: str | None = None, sp: str | None = None, j: str | None = None, uvs: str | None = None) -> Any:
-    """Copy weights from the first skinned mesh to the others. surfaceAssociation pairs points: auto uses point id when the meshes have the same points and faces, else closest point. Closest point is measured in the world or in each mesh's own space (space), the latter for a copy that was moved or rotated. Joints pair up by name (also without namespace or path) within each destination's skeleton, falling back to the nearest joint. In a component mode with no arguments, only the selected components' points receive weights, from the one selected mesh with none picked. Returns, per mesh, the points written and how they matched.
+    """Copy weights from the first skinned mesh to the others. surfaceAssociation pairs points: auto uses point id when the meshes have the same points and faces, else closest point. Closest point is measured in the world or in each mesh's own space (space), the latter for a copy that was moved or rotated. Joints pair up by name (also without namespace or path) within each destination's skeleton, falling back to the nearest joint. In a component mode with no arguments, only the selected components' points receive weights, from the one selected mesh with none picked. Weights are automatic where the source's are, or where the influence limit re-splits them. Returns, per mesh, the points written and how they matched.
 
     Args:
         objects: source, destinations...

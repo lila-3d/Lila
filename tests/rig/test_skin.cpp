@@ -239,6 +239,48 @@ TEST_CASE("skin weights export to text and import back by point id, by closest p
             CHECK(weightOf(other, p, j) == doctest::Approx(v.get<double>()).epsilon(1e-2));
 }
 
+TEST_CASE("copied and imported skin weights are automatic only where the source's are, or where the influence limit re-splits them")
+{
+    std::string mesh = skinnedCylinder();
+    auto automatic = [](const std::string& m) {
+        const NodeId sk = skin::find(graph(), node(m).id());
+        return skin::table(graph(), sk).automaticPoints();
+    };
+    std::string other = run("polyCylinder", {{"name", "Copy"}, {"radius", 10}, {"height", 100}, {"subdivisionsHeight", 10}, {"caps", false}})[0];
+    run("skinCluster", {{"args", {"bone_a", other}}, {"bindTo", "selected"}});
+    REQUIRE(!automatic(mesh).empty());
+
+    run("copySkinWeights", {{"args", {mesh, other}}});
+    CHECK(automatic(other) == automatic(mesh));
+
+    const std::vector<uint32_t> all = automatic(mesh);
+    const std::vector<uint32_t> accepted(all.begin() + 1, all.end());
+    run("acceptSkinWeights", {{"args", {mesh}}, {"vertices", accepted}});
+    REQUIRE(automatic(mesh).size() == 1);
+    for (const char* match : {"pointIndex", "closestPoint"})
+    {
+        CAPTURE(match);
+        run("copySkinWeights", {{"args", {mesh, other}}, {"surfaceAssociation", match}});
+        CHECK(automatic(other) == automatic(mesh));
+    }
+    const json data = run("exportSkinWeights", {{"args", {mesh}}});
+    run("acceptSkinWeights", {{"args", {other}}});
+    run("importSkinWeights", {{"args", {other}}, {"data", data.dump()}});
+    CHECK(automatic(other) == automatic(mesh));
+
+    run("acceptSkinWeights", {{"args", {mesh}}});
+    run("copySkinWeights", {{"args", {mesh, other}}, {"surfaceAssociation", "closestPoint"}});
+    CHECK(automatic(other).empty());
+
+    // Three joints on a vertex, onto a skin that holds two: the two left share what the third had.
+    run("skinPercent", {{"args", {mesh}}, {"vertices", {5}}, {"transformValue", {{"bone_a", 0.5}, {"bone_b", 0.3}, {"bone_c", 0.2}}}});
+    run("acceptSkinWeights", {{"args", {mesh}}});
+    graph().setValue({skin::find(graph(), node(other).id()), SkinClusterNode::kMaxInfluences, -1}, int64_t(2));
+    run("copySkinWeights", {{"args", {mesh, other}}});
+    const std::vector<uint32_t> split = automatic(other);
+    CHECK(std::find(split.begin(), split.end(), 5u) != split.end());
+}
+
 TEST_CASE("copying skin weights to another skeleton matches joints by name, then by position")
 {
     std::string mesh = skinnedCylinder();

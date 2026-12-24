@@ -2009,7 +2009,8 @@ void registerSkinCommandsImpl()
                "world or in each mesh's own space (space), the latter for a copy that was moved or rotated. Joints pair up "
                "by name (also without namespace or path) within each destination's skeleton, falling back to the nearest "
                "joint. In a component mode with no arguments, only the selected components' points receive weights, from the one "
-               "selected mesh with none picked. Returns, per mesh, the points written and how they matched.",
+               "selected mesh with none picked. Weights are automatic where the source's are, or where the influence limit re-splits "
+               "them. Returns, per mesh, the points written and how they matched.",
         .positionalDoc = "source, destinations...",
         .flags = {{"surfaceAssociation", "sa", T::String, "auto",
                    "How points pair up: auto (point id when the meshes match, else closest point), closest point, point id or UV.",
