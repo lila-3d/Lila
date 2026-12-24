@@ -1793,6 +1793,11 @@ void StartupDialog::present()
 
 bool StartupDialog::eventFilter(QObject* obj, QEvent* e)
 {
+    // With activate-on-singleclick Qt opens the item on any button's release; the context menu event still arrives.
+    if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::MouseButtonDblClick)
+        if (static_cast<QMouseEvent*>(e)->button() != Qt::LeftButton &&
+            (obj == mList->viewport() || std::ranges::any_of(mExampleLists, [obj](QListWidget* l) { return obj == l->viewport(); })))
+            return true;
     const bool key = e->type() == QEvent::KeyPress && isVisible() && obj->isWidgetType();
     const bool mine = key && static_cast<QWidget*>(obj)->window() == this;
     // Esc dismisses from any window, since the main window often holds the keyboard; a menu or modal dialog keeps its own.
@@ -1882,16 +1887,27 @@ void StartupDialog::openSampleSelected()
             list->clearSelection();
 }
 
+namespace
+{
+/** A context menu shown with popup(), never exec(): a queued scene open can delete the dialog while the menu is up. */
+QMenu* popupMenu(QWidget* parent)
+{
+    auto* menu = new QMenu(parent);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    return menu;
+}
+} // namespace
+
 void StartupDialog::showRecentMenu(const QPoint& at)
 {
     QTreeWidgetItem* item = mList->itemAt(at);
     if (!item || item->data(0, kPathRole).toString().isEmpty())
         return;
     const QString path = item->data(0, kPathRole).toString();
-    QMenu menu(this);
-    menu.addAction(icon("folder-search"), "Open Containing Folder", [path] { fileOps::reveal(path); });
-    menu.addAction(icon("x"), "Remove from Recents", [this, item] { removeRecent(item); });
-    menu.exec(mList->viewport()->mapToGlobal(at));
+    QMenu* menu = popupMenu(this);
+    menu->addAction(icon("folder-search"), "Open Containing Folder", [path] { fileOps::reveal(path); });
+    menu->addAction(icon("x"), "Remove from Recents", [this, item] { removeRecent(item); });
+    menu->popup(mList->viewport()->mapToGlobal(at));
 }
 
 void StartupDialog::showExampleMenu(QListWidget* list, const QPoint& at)
@@ -1912,10 +1928,10 @@ void StartupDialog::showExampleMenu(QListWidget* list, const QPoint& at)
             sharing << QString::fromStdString(other.name);
     const QString what = sharing.isEmpty() ? QString("Move Download to Trash") : "Move Download to Trash (with " + sharing.join(", ") + ")";
 
-    QMenu menu(this);
-    menu.addAction(icon("folder-search"), "Open Containing Folder", [dir] { fileOps::reveal(qpath(dir)); });
-    menu.addAction(icon("trash"), what, [this, index] { trashSample(index); });
-    menu.exec(list->viewport()->mapToGlobal(at));
+    QMenu* menu = popupMenu(this);
+    menu->addAction(icon("folder-search"), "Open Containing Folder", [dir] { fileOps::reveal(qpath(dir)); });
+    menu->addAction(icon("trash"), what, [this, index] { trashSample(index); });
+    menu->popup(list->viewport()->mapToGlobal(at));
 }
 
 void StartupDialog::trashSample(size_t index)

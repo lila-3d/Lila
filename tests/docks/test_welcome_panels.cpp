@@ -15,6 +15,8 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QContextMenuEvent>
+#include <QFile>
 #include <QKeyEvent>
 #include <QHelpEvent>
 #include <QLabel>
@@ -26,6 +28,7 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSplitter>
+#include <QTemporaryDir>
 #include <QToolButton>
 #include <QToolTip>
 #include <QTreeWidget>
@@ -113,6 +116,43 @@ TEST_CASE("welcome dialog groups example cards under headers that remember being
     CHECK((!recent || !recent->isVisible()));
     delete welcome.data();
     delete recent.data();
+}
+
+TEST_CASE("recent scenes: a scene opening while the right-click menu is up deletes the dialog and its menu safely")
+{
+    QTemporaryDir dir;
+    QFile f(dir.filePath("scene.lila"));
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    PrefStore::get().set("general", "/recentFiles", json::array({f.fileName().toStdString()}));
+
+    int opened = 0;
+    ui::StartupDialog::Hooks hooks;
+    // Loading a scene pumps events, which is when the closed dialog is deleted.
+    hooks.open = [&opened](const std::filesystem::path&) {
+        ++opened;
+        pump();
+    };
+    QPointer<ui::StartupDialog> dialog = new ui::StartupDialog(std::move(hooks), true, nullptr);
+    dialog->present();
+    pump();
+    auto* list = dialog->findChild<QTreeWidget*>("startupRecent");
+    REQUIRE(list);
+    REQUIRE(list->topLevelItemCount() == 1);
+    list->setCurrentItem(list->topLevelItem(0));
+
+    Q_EMIT list->itemActivated(list->topLevelItem(0), 0);
+    const QPoint at = list->visualItemRect(list->topLevelItem(0)).center();
+    QContextMenuEvent rightClick(QContextMenuEvent::Mouse, at, list->viewport()->mapToGlobal(at));
+    QApplication::sendEvent(list->viewport(), &rightClick);
+    QPointer<QMenu> menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    CHECK(menu);
+    pump();
+    pump();
+
+    CHECK(opened == 1);
+    CHECK_FALSE(dialog);
+    CHECK_FALSE(menu);
+    PrefStore::get().set("general", "/recentFiles", json::array());
 }
 
 TEST_CASE("welcome dialog closes on Esc from the main window and from its close button")
