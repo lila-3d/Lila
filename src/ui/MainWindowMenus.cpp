@@ -239,7 +239,7 @@ void MainWindow::buildMenus()
     menu("Modifiers", "Modifiers", Area::MenuBar, [](QMenu* m) { fillAddModifierMenu(m, false); }, "", {"Model", "Level"});
     menus::addActions("Modifiers", {"#Stack", "window.modifierStack", "modifier.applyAll", "mesh.bakeModifierStack", "modifier.deleteAll", "modifier.showExportMesh", "#Auto Bevel",
                                     "select.foldEdges", "bevel.editEdges", "bevel.applyEdges", "bevel.cancelEdges", "bevel.measureThin",
-                                    "bevel.clearOverrides", "bevel.showEdges", "#Debevel", "mesh.debevel", "debevel.editStrips",
+                                    "bevel.clearOverrides", "bevel.showEdges", "bevel.showLimits", "#Debevel", "mesh.debevel", "debevel.editStrips",
                                     "debevel.applyStrips", "debevel.cancelStrips", "debevel.selectSkipped", "debevel.clearOverrides"});
 
     menu("UV", "UV", Area::MenuBar, {}, "", {"UV", "Texture"});
