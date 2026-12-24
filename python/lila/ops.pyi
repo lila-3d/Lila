@@ -14006,7 +14006,7 @@ def uvAuto(uvSet: str | None = None, iterations: int | None = None, finalMesh: b
         distortionBound: optcuts: stretch (symmetric Dirichlet excess, all islands) to get under. Default 0.05.
         seamWeight: optcuts: price of seam length against stretch. Higher keeps seams shorter. Default 0.5.
         useViews: Keep seams out of sight of the seam views (uvSeamView). Default True.
-        views: Cameras, locators or planes seams hide from. Uses every seam view in the scene when not given. A plane (any mesh) sees along its normal, like an orthographic camera.
+        views: Cameras, locators or planes seams hide from. Uses every seam view in the scene when not given. A plane (any mesh) sees along its normal, like an orthographic camera. The built-in views (persp, top, front, ...) work too, by name.
         resolution: Target texture size, px. Padding and margin are in its texels. Default 1024.
         padding: Texels between islands, held exactly (the search never lets two islands closer). Default 4.0.
         margin: Texels from the tile (or region) border. Negative is half the padding. Default -1.0.
@@ -14045,7 +14045,7 @@ def uvAutoSeams(hardAngle: float | None = None, useHardEdges: bool | None = None
         distortionBound: optcuts: stretch (symmetric Dirichlet excess, all islands) to get under. Default 0.05.
         seamWeight: optcuts: price of seam length against stretch. Higher keeps seams shorter. Default 0.5.
         useViews: Keep seams out of sight of the seam views (uvSeamView). Default True.
-        views: Cameras, locators or planes seams hide from. Uses every seam view in the scene when not given. A plane (any mesh) sees along its normal, like an orthographic camera.
+        views: Cameras, locators or planes seams hide from. Uses every seam view in the scene when not given. A plane (any mesh) sees along its normal, like an orthographic camera. The built-in views (persp, top, front, ...) work too, by name.
     """
 
 def uvBff(uvSet: str | None = None, boundary: str | None = None, cones: int | None = None, coneSource: str | None = None, exactLengths: bool | None = None, pack: bool | None = None, finalMesh: bool | None = None, *, fm: bool | None = None) -> Any:
@@ -14104,7 +14104,7 @@ def uvHose(uvSet: str | None = None, maxAspect: float | None = None, maxLength: 
         visibility: Hide cuts where they are least visible: occluded, concave and downward facing. Default True.
         keepSeams: Keep the seams already there. Default False.
         useViews: Keep seams out of sight of the views. Default True.
-        views: Cameras, locators or planes seams hide from. Uses every seam view in the scene when not given. A plane (any mesh) sees along its normal, like an orthographic camera.
+        views: Cameras, locators or planes seams hide from. Uses every seam view in the scene when not given. A plane (any mesh) sees along its normal, like an orthographic camera. The built-in views (persp, top, front, ...) work too, by name.
         pack: Pack the islands into 0-1 afterwards. Default True.
         finalMesh: Measure and solve on the mesh as exported, after modifiers that move its surface (bevel, subdivision); False works on the base mesh alone. Short form fm. Default True.
         resolution: Target texture size, px. Padding and margin are in its texels. Default 1024.
@@ -14286,14 +14286,17 @@ def uvSeamView(position: Sequence[float] | None = None, normal: Sequence[float] 
         name: Name, made unique among its siblings. Short form n. Default 'seamView'.
     """
 
-def uvSeamViewOverride(*objects: Any) -> Any:
-    """Make a camera, locator or plane the seam view override: uvAuto, uvAutoSeams and uvHose then hide seams from it alone, whatever seam views their options or flags name, and say so in their result and a toast. A perspective camera sees from its eye, an orthographic one along its axis. With no node, clears the override. Returns the override's name, or an empty string when cleared.
+def uvSeamViewOverride(*objects: Any, view: str | None = None, v: str | None = None) -> Any:
+    """Make a camera, locator, plane or built-in view the seam view override: uvAuto, uvAutoSeams and uvHose then hide seams from it alone, whatever seam views their options or flags name, and say so in their result and a toast. A perspective camera sees from its eye, an orthographic one along its axis. With no node, clears the override. Returns the override's name, or an empty string when cleared.
 
     Args:
         objects: node.
+        view: A built-in view instead of a node. persp is where the viewport camera is when a seam command runs. Short form v. One of 'persp', 'top', 'bottom', 'front', 'back', 'left', 'right'.
 
     Examples:
         uvSeamViewOverride("camera1")
+
+        uvSeamViewOverride(view="top")
 
         uvSeamViewOverride()
     """
