@@ -14,6 +14,7 @@ namespace
 {
 HHOOK gWheelHook = nullptr;
 std::function<bool(int)> gOnWheel;
+WPARAM gReleaseMessage = WM_MBUTTONUP;
 
 void removeWheelHook()
 {
@@ -26,7 +27,7 @@ LRESULT CALLBACK wheelHook(int code, WPARAM message, LPARAM data)
     if (code == HC_ACTION)
     {
         // The drop runs inside the drag loop, and a slow one would hold up the mouse for the whole system.
-        if (message == WM_MBUTTONUP)
+        if (message == gReleaseMessage)
             removeWheelHook();
         else if (message == WM_MOUSEWHEEL &&
                  gOnWheel(static_cast<short>(HIWORD(reinterpret_cast<const MSLLHOOKSTRUCT*>(data)->mouseData))))
@@ -36,9 +37,11 @@ LRESULT CALLBACK wheelHook(int code, WPARAM message, LPARAM data)
 }
 } // namespace
 
-DragWheel::DragWheel(std::function<bool(int)> onWheel)
+DragWheel::DragWheel(std::function<bool(int)> onWheel, Qt::MouseButton button)
 {
     removeWheelHook();
+    // The hook hears physical buttons, so a left-handed mouse's primary button is the right one.
+    gReleaseMessage = button == Qt::MiddleButton ? WM_MBUTTONUP : GetSystemMetrics(SM_SWAPBUTTON) ? WM_RBUTTONUP : WM_LBUTTONUP;
     gOnWheel = std::move(onWheel);
     gWheelHook = SetWindowsHookExW(WH_MOUSE_LL, wheelHook, GetModuleHandleW(nullptr), 0);
 }
@@ -49,7 +52,7 @@ DragWheel::~DragWheel()
     gOnWheel = nullptr;
 }
 #else
-DragWheel::DragWheel(std::function<bool(int)>) {}
+DragWheel::DragWheel(std::function<bool(int)>, Qt::MouseButton) {}
 DragWheel::~DragWheel() = default;
 #endif
 } // namespace lila::ui

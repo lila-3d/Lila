@@ -170,6 +170,10 @@ private:
     std::map<std::string, int> mChips;
     QWidget* mChipRow = nullptr;
     QListWidget* mStrip = nullptr;
+    /** The lead the strip last scrolled to, so a refresh leaves the user's own scrolling alone. */
+    scene::NodeId mStripLead = scene::kNoNode;
+    /** The object just reordered in the strip, kept in view in place of the lead. */
+    scene::NodeId mStripMoved = scene::kNoNode;
     QToolButton* mNameMode = nullptr;
     QToolButton* mSync = nullptr;
     QWidget* mHint = nullptr;

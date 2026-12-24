@@ -3,6 +3,7 @@
 #include "ui/AttrView.h"
 #include "ui/ChoiceTips.h"
 #include "ui/Controls.h"
+#include "ui/DragWheel.h"
 #include "ui/DrivePopover.h"
 #include "ui/Tools.h"
 #include "ui/AttributeEditor.h"
@@ -22,6 +23,8 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QResizeEvent>
+#include <QScrollBar>
+#include <QWheelEvent>
 #include <QPainter>
 #include <QPointer>
 #include <QToolButton>
@@ -108,13 +111,69 @@ public:
         setFixedHeight(capped + 2 * frameWidth());
     }
 
+    /** Reorders an item to sit before row to; count() puts it last. */
+    void moveItem(QListWidgetItem* item, int to)
+    {
+        const int from = row(item);
+        if (from != to && from + 1 != to)
+            model()->moveRow({}, from, {}, to);
+    }
+
 protected:
+    void startDrag(Qt::DropActions actions) override
+    {
+        const Qt::MouseButton button = QApplication::mouseButtons() & Qt::MiddleButton ? Qt::MiddleButton : Qt::LeftButton;
+        DragWheel wheel(
+            [this](int delta) {
+                if (QApplication::widgetAt(QCursor::pos()) != viewport())
+                    return false;
+                const QPointF pos = viewport()->mapFromGlobal(QCursor::pos());
+                QWheelEvent e(pos, viewport()->mapToGlobal(pos), {}, {0, delta}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+                wheelEvent(&e);
+                return true;
+            },
+            button);
+        QListWidget::startDrag(actions);
+    }
+
+    void dragMoveEvent(QDragMoveEvent* e) override
+    {
+        mDragData = e->mimeData();
+        QListWidget::dragMoveEvent(e);
+    }
+
+    void dragLeaveEvent(QDragLeaveEvent* e) override
+    {
+        mDragData = nullptr;
+        QListWidget::dragLeaveEvent(e);
+    }
+
+    void dropEvent(QDropEvent* e) override
+    {
+        mDragData = nullptr;
+        QListWidget::dropEvent(e);
+    }
+
+    void wheelEvent(QWheelEvent* e) override
+    {
+        QListWidget::wheelEvent(e);
+        if (!mDragData)
+            return;
+        // The drop indicator still points at the name that scrolled away.
+        QDragMoveEvent move(e->position().toPoint(), Qt::MoveAction, mDragData, Qt::LeftButton, Qt::NoModifier);
+        QListWidget::dragMoveEvent(&move);
+    }
+
     void resizeEvent(QResizeEvent* e) override
     {
         QListWidget::resizeEvent(e);
         if (e->size().width() != e->oldSize().width())
             QTimer::singleShot(0, this, [this] { fitHeight(); });
     }
+
+private:
+    /** The drag over the strip, null when there is none. */
+    const QMimeData* mDragData = nullptr;
 };
 
 /** The plug "Set as Driver" picked, for Drive From. */
@@ -428,13 +487,36 @@ ChannelBox::ChannelBox(QWidget* parent) : QWidget(parent)
     mStrip = new SelectionStrip(this);
     mStrip->setObjectName("cbObjects");
     mStrip->setDragDropMode(QAbstractItemView::InternalMove);
-    mStrip->setToolTip("The selection in order: click to make one the lead, drag to reorder");
+    mStrip->setToolTip("The selection in order: click to make one the lead, drag to reorder, double-click to move it first");
     layout->addWidget(mStrip);
     connect(mStrip, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
         attrView::setLead(scene::NodeId(item->data(Qt::UserRole).toULongLong()));
         scheduleRefresh();
     });
-    connect(mStrip->model(), &QAbstractItemModel::rowsMoved, this, [this] {
+    connect(mStrip, &QListWidget::itemDoubleClicked, this,
+            [this](QListWidgetItem* item) { static_cast<SelectionStrip*>(mStrip)->moveItem(item, 0); });
+    mStrip->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(mStrip, &QListWidget::customContextMenuRequested, this, [this](QPoint pos) {
+        QListWidgetItem* item = mStrip->itemAt(pos);
+        if (!item)
+            return;
+        const scene::NodeId id = item->data(Qt::UserRole).toULongLong();
+        const int row = mStrip->row(item);
+        auto* menu = new QMenu(this);
+        menu->setObjectName("cbObjectsMenu");
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        // A refresh while the menu is open can rebuild the items, so the pick finds its object again.
+        auto moveTo = [this, id](bool first) {
+            for (int i = 0; i < mStrip->count(); ++i)
+                if (scene::NodeId(mStrip->item(i)->data(Qt::UserRole).toULongLong()) == id)
+                    return static_cast<SelectionStrip*>(mStrip)->moveItem(mStrip->item(i), first ? 0 : mStrip->count());
+        };
+        menu->addAction("Move to First", this, [moveTo] { moveTo(true); })->setEnabled(row > 0);
+        menu->addAction("Move to Last", this, [moveTo] { moveTo(false); })->setEnabled(row + 1 < mStrip->count());
+        menu->popup(mStrip->viewport()->mapToGlobal(pos));
+    });
+    connect(mStrip->model(), &QAbstractItemModel::rowsMoved, this, [this](const QModelIndex&, int from, int, const QModelIndex&, int to) {
+        mStripMoved = mStrip->item(to > from ? to - 1 : to)->data(Qt::UserRole).toULongLong();
         json order = json::array();
         Graph& g = Graph::current();
         for (int i = 0; i < mStrip->count(); ++i)
@@ -1284,7 +1366,8 @@ void ChannelBox::refreshStrip()
     for (int i = 0; i < mStrip->count(); ++i)
         shown.push_back(scene::NodeId(mStrip->item(i)->data(Qt::UserRole).toULongLong()));
     const scene::NodeId lead = attrView::lead();
-    if (shown != sel)
+    const bool rebuild = shown != sel;
+    if (rebuild)
     {
         QSignalBlocker block(mStrip);
         mStrip->clear();
@@ -1293,6 +1376,8 @@ void ChannelBox::refreshStrip()
             {
                 auto* item = new QListWidgetItem(QString::fromStdString(attrView::showNamespaces() ? n->path() : n->name()), mStrip);
                 item->setData(Qt::UserRole, qulonglong(id));
+                // A drop on a name lands beside it, not on it.
+                item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);
             }
     }
     for (int i = 0; i < mStrip->count(); ++i)
@@ -1301,7 +1386,7 @@ void ChannelBox::refreshStrip()
         QFont f = item->font();
         f.setBold(scene::NodeId(item->data(Qt::UserRole).toULongLong()) == lead);
         item->setFont(f);
-        item->setToolTip(!f.bold()                       ? "Click to make this the lead"
+        item->setToolTip(!f.bold()                       ? "Click to make this the lead, double-click to move it first"
                          : attrView::channelBoxEditsAll() ? "The lead object: its values are shown"
                                                           : "The lead object: edits go here (Alt edits all)");
     }
@@ -1309,10 +1394,14 @@ void ChannelBox::refreshStrip()
     if (!mStrip->isHidden())
     {
         static_cast<SelectionStrip*>(mStrip)->fitHeight();
-        for (int i = 0; i < mStrip->count(); ++i)
-            if (scene::NodeId(mStrip->item(i)->data(Qt::UserRole).toULongLong()) == lead)
-                mStrip->scrollToItem(mStrip->item(i));
+        const scene::NodeId reveal = mStripMoved != scene::kNoNode ? mStripMoved : lead;
+        if (rebuild || lead != mStripLead || mStripMoved != scene::kNoNode)
+            for (int i = 0; i < mStrip->count(); ++i)
+                if (scene::NodeId(mStrip->item(i)->data(Qt::UserRole).toULongLong()) == reveal)
+                    mStrip->scrollToItem(mStrip->item(i));
     }
+    mStripLead = lead;
+    mStripMoved = scene::kNoNode;
 }
 
 void ChannelBox::noteEdit(const Row& row)
