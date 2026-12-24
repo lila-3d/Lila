@@ -773,7 +773,7 @@ std::vector<uint8_t> faceMask(Graph& g, const Node& target, const geo::Mesh& mes
 }
 
 /** Same faces over the same points, stored alike, so component ids name the same place on both. */
-bool sameTopology(const geo::Mesh& a, const geo::Mesh& b)
+bool sameFaceVertices(const geo::Mesh& a, const geo::Mesh& b)
 {
     if (a.hasDeleted() || b.hasDeleted() || a.numPoints() != b.numPoints() || a.numFaces() != b.numFaces() || a.cornerCapacity() != b.cornerCapacity())
         return false;
@@ -830,7 +830,7 @@ bool transferOntoCopy(const geo::Mesh& source, const glm::dmat4& srcWorld, geo::
     copied.positions = false;
     sampled.uvs = sampled.colors = false;
     sampled.attributes.clear();
-    if (!o.normals && sameTopology(source, target))
+    if (!o.normals && sameFaceVertices(source, target))
     {
         copied.space = TransferSpace::Component;
         transfer(source, srcWorld, target, dstWorld, copied);
@@ -1032,7 +1032,7 @@ void registerTransferCommands()
                     MeshPtr target = dstNode.as<MeshPtr>(MeshNode::kOutMesh);
                     if (target && apart(*target, dstNode.as<glm::dmat4>(Transform::kWorldMatrix)))
                     {
-                        if (!o.normals && !o.positions && sameTopology(source, *target))
+                        if (!o.normals && !o.positions && sameFaceVertices(source, *target))
                         {
                             params["sampleSpace"] = int(TransferSpace::Component);
                             log::info("{}: a copy of the source lying away from it, so its Sample Space is Component.", dstNode.name());

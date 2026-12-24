@@ -25,7 +25,7 @@ using dockstest::run;
 
 namespace
 {
-ViewInfo frontView()
+ViewInfo isolateFrontView()
 {
     Camera cam;
     cam.yaw = 0.0;
@@ -46,7 +46,7 @@ struct BackFaceOnly
     std::string name;
     scene::NodeId id = scene::kNoNode;
     scene::isolation::Set set;
-    ViewInfo view = frontView();
+    ViewInfo view = isolateFrontView();
 
     BackFaceOnly()
     {

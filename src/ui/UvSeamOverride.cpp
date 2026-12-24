@@ -54,7 +54,7 @@ void setOverride(const std::string& path) { runCommand("uvSeamViewOverride", pat
 
 void setBuiltIn(const char* view) { runCommand("uvSeamViewOverride", {{"view", view}}); }
 
-QString viewLabel(const std::string& view)
+QString seamViewLabel(const std::string& view)
 {
     if (view == "persp")
         return "Perspective";
@@ -156,7 +156,7 @@ void SeamOverrideRow::refresh()
                      : QString());
     layout()->setContentsMargins(plate ? 8 : 0, plate ? 4 : mField ? 0 : 2, plate ? 4 : 0, plate ? 4 : mField ? 0 : 2);
     mLabel->setText(on ? "Override" : "Seam View");
-    const QString name = !view.empty() ? viewLabel(view) : n ? QString::fromStdString(n->name()) : QString();
+    const QString name = !view.empty() ? seamViewLabel(view) : n ? QString::fromStdString(n->name()) : QString();
     mPick->setText(on ? name : noOverrideText());
     mPick->setIcon(on ? controls::tintedIcon("alert-triangle", "issueWarning") : icon("eye"));
     mClear->setVisible(on);
@@ -202,7 +202,7 @@ void SeamOverrideRow::fillMenu()
     for (const char* view : {"persp", "top", "bottom", "front", "back", "left", "right"})
     {
         const bool persp = std::string_view(view) == "persp";
-        QAction* a = m->addAction(icon(persp ? "camera" : "border-horizontal"), viewLabel(view), [view] { setBuiltIn(view); });
+        QAction* a = m->addAction(icon(persp ? "camera" : "border-horizontal"), seamViewLabel(view), [view] { setBuiltIn(view); });
         a->setCheckable(true);
         a->setChecked(currentView == view);
         a->setToolTip(persp ? QString("Where the viewport camera is each time the seams are made")
