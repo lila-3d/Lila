@@ -173,6 +173,45 @@ TEST_CASE("copy and mirror skin weights")
     CHECK(mirrored.value("bone_c", 0.0) == doctest::Approx(1.0));
 }
 
+TEST_CASE("Bind Skin binds every selected mesh, and those under a selected group")
+{
+    const std::string bound = skinnedCylinder();
+    auto tube = [](const char* name) { return run("polyCylinder", {{"name", name}, {"radius", 10}, {"height", 100}})[0].get<std::string>(); };
+    const std::string a = tube("A"), b = tube("B"), c = tube("C");
+    auto skinned = [](const std::string& mesh) { return skin::find(graph(), node(mesh).id()) != kNoNode; };
+
+    run("select", {{"args", {"bone_a", a, b}}});
+    CHECK(run("skinCluster").size() == 2);
+    for (const std::string& mesh : {a, b})
+    {
+        REQUIRE(skinned(mesh));
+        const json info = run("skinInfo", {{"args", {mesh}}});
+        CHECK(info["influences"].size() == 3);
+        CHECK(info["unweighted"] == 0);
+    }
+    CHECK_FALSE(skinned(c));
+
+    run("undo");
+    CHECK_FALSE(skinned(a));
+    CHECK_FALSE(skinned(b));
+
+    const std::string group = run("group", {{"args", {a, b}}, {"name", "Gear"}});
+    CHECK(run("skinCluster", {{"args", {"bone_a", group, bound, c}}}).size() == 3);
+    CHECK(skinned("A"));
+    CHECK(skinned("B"));
+    CHECK(skinned(c));
+    CHECK_THROWS_AS(run("skinCluster", {{"args", {"bone_a", "A", c}}}), CommandError);
+}
+
+TEST_CASE("a saved Bind Skin call with several meshes still binds the last one")
+{
+    skinnedCylinder();
+    const std::string a = run("polyCube", {{"name", "A"}})[0], b = run("polyCube", {{"name", "B"}})[0];
+    std::string name = "skinCluster";
+    const json call = ops::upgradeCall(name, {{"args", {"bone_a", a, b}}}, 1);
+    CHECK(call["args"] == json::array({"bone_a", b}));
+}
+
 TEST_CASE("heatmap bind, unbind and bind pose")
 {
     run("newScene");

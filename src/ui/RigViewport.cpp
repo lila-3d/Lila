@@ -504,7 +504,7 @@ void registerRigActions()
     add("rig.rerootSkeleton", "Reroot Skeleton", [] { command("rerootSkeleton"); }, "rerootSkeleton()",
         "Makes the selected joint the root by reversing the chain above it, keeping every joint in place.");
     add("rig.bindSkin", "Bind Skin", [] { command("skinCluster"); }, "skinCluster()",
-        "Binds the selected mesh to the selected joints, weighting each point by its closest bone.");
+        "Binds the selected meshes to the selected joints, weighting each point by its closest bone.");
     add("rig.bindSkinHeatmap", "Bind Skin (Heat Map)", [] { command("skinCluster", {{"method", "heatmap"}}); },
         "skinCluster(method=\"heatmap\")", "Binds like Bind Skin, but ignores bones hidden behind the surface and smooths the weights.");
     add("rig.unbindSkin", "Unbind Skin", [] { command("unbindSkin"); }, "unbindSkin()",
