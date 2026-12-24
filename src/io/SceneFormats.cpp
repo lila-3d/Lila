@@ -1848,7 +1848,10 @@ json decodeBinaryFile(const fs::path& path, std::vector<std::string>* warnings, 
     {
         const size_t minBytes = scene::paging::minBytes();
         std::vector<json*> meshes;
-        meshObjects(doc, meshes);
+        // Reference records keep their edits as json for as long as the scene is open, so theirs are read now.
+        for (auto& [key, part] : doc.items())
+            if (key != "references")
+                meshObjects(part, meshes);
         for (json* m : meshes)
         {
             // A stored stand-in for far views reads on its own.
