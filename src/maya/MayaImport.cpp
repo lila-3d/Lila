@@ -43,6 +43,7 @@
 #include "scene/Morphs.h"
 #include "scene/Rig.h"
 #include "scene/Skin.h"
+#include "seq/AlembicImport.h"
 
 #include <nlohmann/json.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -3869,7 +3870,7 @@ private:
             info.path = p;
             info.mayaNs = ref.ns.empty() ? p.stem().string() : ref.ns;
             const std::string ext = lower(p.extension().string());
-            if (ext != ".ma" && ext != ".mb" && ext != ".fbx" && ext != ".obj")
+            if (ext != ".ma" && ext != ".mb" && ext != ".fbx" && ext != ".obj" && ext != ".abc")
             {
                 mR.warnings.push_back(std::format("reference '{}': {} files are not supported", ref.path, ref.type.empty() ? ext : ref.type));
                 continue;
@@ -3932,19 +3933,42 @@ private:
             merge(sub, info.ref->path);
             return true;
         }
-        std::vector<NodeId> ids = importForeign(mG, info.path, mR.warnings);
+        ForeignPaths paths;
+        std::vector<NodeId> ids = importForeign(mG, info.path, mR.warnings, paths);
         for (NodeId id : ids)
             mG.rename(id, ns + ":" + mG.node(id)->name());
+        for (const auto& [path, id] : paths)
+            info.names[path] = relName(mG, id, ns);
         mR.nodes.insert(mR.nodes.end(), ids.begin(), ids.end());
         for (NodeId id : ids)
-            if (mG.parent(id) == scene::kNoNode)
+            if (mG.parent(id) == scene::kNoNode && mG.node(id)->type().dag)
                 mR.roots.push_back(id);
         return !ids.empty();
     }
 
-    /** FBX or OBJ nodes into a graph, names as in the file. */
-    static std::vector<NodeId> importForeign(Graph& g, const fs::path& p, std::vector<std::string>& warnings)
+    /** Maya DAG paths in a referenced file and the nodes standing for them. */
+    using ForeignPaths = std::vector<std::pair<std::string, NodeId>>;
+
+    /** FBX, OBJ or Alembic nodes into a graph, names as in the file. */
+    std::vector<NodeId> importForeign(Graph& g, const fs::path& p, std::vector<std::string>& warnings, ForeignPaths& paths) const
     {
+        if (lower(p.extension().string()) == ".abc")
+        {
+            // Maya reads an Alembic file's values as they are, in the scene's own axes and centimetres.
+            try
+            {
+                seq::AlembicScene sub = seq::importAlembicScene(g, p, mC3);
+                for (const std::string& w : sub.warnings)
+                    warnings.push_back(std::format("{}: {}", p.filename().string(), w));
+                paths = std::move(sub.paths);
+                return sub.nodes;
+            }
+            catch (const std::runtime_error& e)
+            {
+                warnings.push_back(std::format("{}: {}", p.filename().string(), e.what()));
+                return {};
+            }
+        }
         if (lower(p.extension().string()) == ".fbx")
         {
             fbx::ImportOptions o;
@@ -3956,6 +3980,8 @@ private:
                 warnings.push_back(std::format("{}: {}", p.filename().string(), sub.error));
             for (const std::string& w : sub.warnings)
                 warnings.push_back(std::format("{}: {}", p.filename().string(), w));
+            for (NodeId id : sub.nodes)
+                paths.emplace_back("|" + g.node(id)->name(), id);
             return sub.nodes;
         }
         std::vector<NodeId> out;
@@ -3968,6 +3994,7 @@ private:
             scene::Node* n = g.createNode(*scene::types::find("mesh"), lilaName(o.name, "", "mesh"), scene::kNoNode, false);
             g.setValue({n->id(), scene::MeshNode::kInMesh, -1}, scene::MeshPtr(std::make_shared<geo::Mesh>(std::move(o.mesh))));
             out.push_back(n->id());
+            paths.emplace_back("|" + n->name(), n->id());
         }
         return out;
     }
@@ -4107,7 +4134,8 @@ private:
                 // Its values are in the axes of the scene that converted it.
                 const std::string up = math::upAxis() == math::UpAxis::Z ? "z" : "y";
                 if (prov.value("size", int64_t(-1)) == size && prov.value("mtime", int64_t(-1)) == mtime &&
-                    prov.value("converter", 0) == kConverterVersion && doc.value("upAxis", "y") == up)
+                    prov.value("converter", 0) == kConverterVersion && doc.value("upAxis", "y") == up &&
+                    (ext != "abc" || prov.value("sceneUp", "") == mR.upAxis))
                 {
                     const json stored = doc.value("mayaNames", json::object()); // items() must not iterate a temporary
                     for (auto& [k, v] : stored.items())
@@ -4161,11 +4189,19 @@ private:
         }
         else
         {
-            for (NodeId id : importForeign(tmp, src, mR.warnings))
-                names["|" + tmp.node(id)->name()] = relName(tmp, id, "");
+            ForeignPaths found;
+            if (importForeign(tmp, src, mR.warnings, found).empty() && ext == ".abc")
+            {
+                *error = "nothing could be read from it";
+                return {};
+            }
+            for (const auto& [path, id] : found)
+                names[path] = relName(tmp, id, "");
         }
         json doc = documentOf(tmp, nested.refs, nested.outDir);
         doc["mayaSource"] = {{"path", sourcePath(src, target.parent_path(), srcKey)}, {"size", size}, {"mtime", mtime}, {"converter", kConverterVersion}};
+        if (ext == ".abc")
+            doc["mayaSource"]["sceneUp"] = mR.upAxis;
         json jn = json::object();
         for (const auto& [k, v] : names)
             jn[k] = v;
