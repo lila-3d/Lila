@@ -2431,7 +2431,7 @@ def createProxySet(*objects: Any, name: str | None = None, lodLevel: int | None 
     """
 
 def createReference(*objects: Any, namespace: str | None = None) -> Any:
-    """Reference a file into this scene under a namespace: a Lila or Maya scene, or a .blend, .fbx, .gltf, .glb, .dae, .obj, .stl or .ply file. Reloading reads the file again and keeps local edits. Returns the namespace. Clears undo.
+    """Reference a file into this scene under a namespace: a Lila or Maya scene, or a .blend, .fbx, .gltf, .glb, .dae, .abc, .obj, .stl or .ply file. Reloading reads the file again and keeps local edits. Returns the namespace. Clears undo.
 
     Args:
         objects: path.
@@ -6365,7 +6365,7 @@ def mayaConvert(*objects: Any, source: str | None = None, destination: str | Non
         morphs: Rebuild blendShapes as morphs, with their weight curves and set driven keys. Default True.
         animation: Import animation curves on translate, rotate and scale. Short form anim. Default True.
         materials: Create materials from shading groups and assign them per face. Default True.
-        references: With reference, referenced Maya / FBX / OBJ files become Lila references (Maya and FBX ones converted to a .lila beside them) with the scene's reference edits as overrides. import makes their nodes ordinary scene nodes. none skips them. One of 'reference', 'import', 'none'. Default 'reference'.
+        references: With reference, referenced Maya / FBX / OBJ / Alembic files become Lila references (converted to a .lila beside them) with the scene's reference edits as overrides. import makes their nodes ordinary scene nodes. none skips them. One of 'reference', 'import', 'none'. Default 'reference'.
         history: Keep a lone primitive creator (polyCube ...) as a live generator node. Default True.
         setPlayback: Set the scene fps and playback range from the file. Default True.
         lightingChannels: Bake light linking (lights linked to or broken from objects) into lighting channels, one per distinct set of objects. Short form lc. Default True.
@@ -6384,7 +6384,7 @@ def mayaImport(*objects: Any, path: str | None = None, parent: str | None = None
         morphs: Rebuild blendShapes as morphs, with their weight curves and set driven keys. Default True.
         animation: Import animation curves on translate, rotate and scale. Short form anim. Default True.
         materials: Create materials from shading groups and assign them per face. Default True.
-        references: With reference, referenced Maya / FBX / OBJ files become Lila references (Maya and FBX ones converted to a .lila beside them) with the scene's reference edits as overrides. import makes their nodes ordinary scene nodes. none skips them. One of 'reference', 'import', 'none'. Default 'reference'.
+        references: With reference, referenced Maya / FBX / OBJ / Alembic files become Lila references (converted to a .lila beside them) with the scene's reference edits as overrides. import makes their nodes ordinary scene nodes. none skips them. One of 'reference', 'import', 'none'. Default 'reference'.
         history: Keep a lone primitive creator (polyCube ...) as a live generator node. Default True.
         setPlayback: Set the scene fps and playback range from the file. Default True.
         lightingChannels: Bake light linking (lights linked to or broken from objects) into lighting channels, one per distinct set of objects. Short form lc. Default True.
@@ -6413,7 +6413,7 @@ def mayaOpen(*objects: Any, path: str | None = None, force: bool | None = None, 
         morphs: Rebuild blendShapes as morphs, with their weight curves and set driven keys. Default True.
         animation: Import animation curves on translate, rotate and scale. Short form anim. Default True.
         materials: Create materials from shading groups and assign them per face. Default True.
-        references: With reference, referenced Maya / FBX / OBJ files become Lila references (Maya and FBX ones converted to a .lila beside them) with the scene's reference edits as overrides. import makes their nodes ordinary scene nodes. none skips them. One of 'reference', 'import', 'none'. Default 'reference'.
+        references: With reference, referenced Maya / FBX / OBJ / Alembic files become Lila references (converted to a .lila beside them) with the scene's reference edits as overrides. import makes their nodes ordinary scene nodes. none skips them. One of 'reference', 'import', 'none'. Default 'reference'.
         history: Keep a lone primitive creator (polyCube ...) as a live generator node. Default True.
         setPlayback: Set the scene fps and playback range from the file. Default True.
         lightingChannels: Bake light linking (lights linked to or broken from objects) into lighting channels, one per distinct set of objects. Short form lc. Default True.
@@ -8096,7 +8096,7 @@ def polyKnife(mesh: str | None = None, points: Sequence[Any] | None = None, clos
         mesh: Mesh to cut. Default is the selected or hilited mesh.
         points: Path points: {"vertex": id}, {"edge": id, "t": 0..1 from its first point}, or {"face": id, "position": [x, y, z] world}.
         closed: Also cut from the last point back to the first. Default False.
-        through: Cut every face under the line, hidden faces too. Default False.
+        through: Cut every face under the line, back faces too. Faces the active view isolates away are left alone. Default False.
         eye: World eye of a perspective view.
         direction: World view direction of an orthographic view.
         loopEdge: Insert an edge loop across this edge's ring instead of cutting a path. Default -1.
@@ -11024,10 +11024,10 @@ def sketchSolve(*objects: Any) -> Any:
     """
 
 def skinCluster(*objects: Any, maxInfluences: int | None = None, method: str | None = None, dropoffRate: float | None = None, bindTo: str | None = None, skinningMethod: str | None = None, name: str | None = None, mi: int | None = None, m: str | None = None, dr: float | None = None, bt: str | None = None, sm: str | None = None, n: str | None = None) -> Any:
-    """Bind a mesh to joints. Give the joints and the mesh in any order (or select them). With bindTo="hierarchy" every joint below the given ones is an influence too. Weights start from closest-bone distance. method="heatmap" also ignores bones hidden behind the surface and smooths. Returns the skinCluster.
+    """Bind meshes to joints. Give the joints and the meshes in any order (or select them); a group stands for the meshes under it, and meshes already skinned are left as they are. With bindTo="hierarchy" every joint below the given ones is an influence too. Weights start from closest-bone distance. method="heatmap" also ignores bones hidden behind the surface and smooths. Returns the skinCluster, or a list for several meshes.
 
     Args:
-        objects: joints..., mesh.
+        objects: joints..., meshes...
         maxInfluences: Influences per point (4 is mobile-safe, Unreal desktop takes 8+). Short form mi. Default 4.
         method: closest | heatmap. Short form m. Default 'closest'.
         dropoffRate: How fast a bone's weight falls off with distance. Short form dr. Default 4.0.
