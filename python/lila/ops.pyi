@@ -13995,12 +13995,12 @@ def uvAuto(uvSet: str | None = None, iterations: int | None = None, finalMesh: b
         uvSet: UV set. Defaults to the current one (uvSetCurrent).
         iterations: SLIM iterations. Default 12.
         finalMesh: Measure and solve on the mesh as exported, after modifiers that move its surface (bevel, subdivision); False works on the base mesh alone. Short form fm. Default True.
-        hardAngle: Edges sharper than this always get a seam, degrees. Default 60.0.
+        hardAngle: Edges sharper than this get a seam, degrees. With merge on, a thin strip such as a rim keeps one along one side only. Default 60.0.
         useHardEdges: Edges marked hard always get a seam, unless a Weighted Normals modifier smooths them over. Default False.
         keepSeams: Keep the seams already there. Default False.
         maxDistortion: Split islands that stretch more than this when flattened. Default 0.08.
         visibility: Hide cuts where they are least visible. Default True.
-        merge: Merge islands back while they still flatten well. Default True.
+        merge: Merge islands back while they still flatten well, and fold thin strips into the island beside them. Default True.
         darts: Before splitting an island that stretches, try short cuts in from where it caps over (fingertips, a nose). Default False.
         method: split (hard edges, open to disks, split where stretched) or optcuts (Auto Seams 2: seams and distortion optimised together). One of 'split', 'optcuts'. Default 'split'.
         distortionBound: optcuts: stretch (symmetric Dirichlet excess, all islands) to get under. Default 0.05.
@@ -14034,12 +14034,12 @@ def uvAutoSeams(hardAngle: float | None = None, useHardEdges: bool | None = None
     """Place seams for game assets on the selected faces: hard edges, then cuts that open each island along hidden, creased paths and split it where it would stretch.
 
     Args:
-        hardAngle: Edges sharper than this always get a seam, degrees. Default 60.0.
+        hardAngle: Edges sharper than this get a seam, degrees. With merge on, a thin strip such as a rim keeps one along one side only. Default 60.0.
         useHardEdges: Edges marked hard always get a seam, unless a Weighted Normals modifier smooths them over. Default False.
         keepSeams: Keep the seams already there. Default False.
         maxDistortion: Split islands that stretch more than this when flattened. Default 0.08.
         visibility: Hide cuts where they are least visible. Default True.
-        merge: Merge islands back while they still flatten well. Default True.
+        merge: Merge islands back while they still flatten well, and fold thin strips into the island beside them. Default True.
         darts: Before splitting an island that stretches, try short cuts in from where it caps over (fingertips, a nose). Default False.
         method: split (hard edges, open to disks, split where stretched) or optcuts (Auto Seams 2: seams and distortion optimised together). One of 'split', 'optcuts'. Default 'split'.
         distortionBound: optcuts: stretch (symmetric Dirichlet excess, all islands) to get under. Default 0.05.

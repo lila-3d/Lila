@@ -606,12 +606,12 @@ FlagDef viewsFlag()
 std::vector<FlagDef> seamFlagDefs()
 {
     using T = ArgType;
-    return {{"hardAngle", "", T::Float, 60.0, "Edges sharper than this always get a seam, degrees.", {}, {}, 0.0, 180.0},
+    return {{"hardAngle", "", T::Float, 60.0, "Edges sharper than this get a seam, degrees. With merge on, a thin strip such as a rim keeps one along one side only.", {}, {}, 0.0, 180.0},
             {"useHardEdges", "", T::Bool, false, "Edges marked hard always get a seam, unless a Weighted Normals modifier smooths them over."},
             {"keepSeams", "", T::Bool, false, "Keep the seams already there."},
             {"maxDistortion", "", T::Float, 0.08, "Split islands that stretch more than this when flattened.", {}, {}, 0.0},
             {"visibility", "", T::Bool, true, "Hide cuts where they are least visible."},
-            {"merge", "", T::Bool, true, "Merge islands back while they still flatten well."},
+            {"merge", "", T::Bool, true, "Merge islands back while they still flatten well, and fold thin strips into the island beside them."},
             {"darts", "", T::Bool, AutoSeamOptions{}.darts, "Before splitting an island that stretches, try short cuts in from where it caps over (fingertips, a nose)."},
             {"method", "", T::String, "split",
              "split (hard edges, open to disks, split where stretched) or optcuts (Auto Seams 2: seams and distortion optimised together).",
