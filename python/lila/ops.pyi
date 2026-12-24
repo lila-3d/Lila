@@ -2906,6 +2906,13 @@ def deleteTheme(*objects: Any, name: str | None = None, n: str | None = None) ->
         name: Theme name. Short form n.
     """
 
+def deleteUnusedMaterials(*objects: Any) -> Any:
+    """Delete the materials nothing in the scene uses, of those given or of all. Keeps materials on a mesh, named by another node or with an instance that stays, and those from references. Returns the names deleted.
+
+    Args:
+        objects: [material...].
+    """
+
 def deleteUserMenu(title: str | None = None, *, t: str | None = None) -> Any:
     """Removes the user menu with this title. Returns whether there was one.
 
