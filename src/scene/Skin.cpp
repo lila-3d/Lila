@@ -1494,6 +1494,8 @@ void smoothWeights(const geo::Mesh& m, WeightTable& t, int iterations, int maxIn
     for (int it = 0; it < iterations; ++it)
     {
         WeightTable next = t;
+        // Sized up front: prune can mark weights automatic, which would grow it from several threads at once.
+        next.automatic.resize(next.points.size());
         tbb::parallel_for(tbb::blocked_range<geo::Index>(0, m.pointCapacity(), 256), [&](const tbb::blocked_range<geo::Index>& r) {
             std::unordered_map<uint32_t, float> acc;
             for (geo::Index p = r.begin(); p != r.end(); ++p)
