@@ -6,6 +6,9 @@
 #include "geo/Mesh.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
+#include "scene/Modifiers.h"
+
+#include <algorithm>
 
 using namespace lila;
 using json = nlohmann::json;
@@ -108,6 +111,73 @@ TEST_CASE("transfer attributes onto chosen faces leaves the rest")
             });
     CHECK(changed > 0);
     CHECK(kept == others);
+}
+
+TEST_CASE("transfer attributes onto several frozen copies elsewhere keeps the source's layout")
+{
+    for (const char* space : {"object", "world"})
+        for (bool reordered : {false, true})
+        {
+            CAPTURE(space);
+            CAPTURE(reordered);
+            run("newScene");
+            std::string src = run("polyCylinder", {{"name", "Bolt"}, {"generator", false}, {"radius", 2.0}, {"height", 20.0},
+                                                   {"subdivisionsAxis", 6}, {"subdivisionsHeight", 4}})[0];
+            json args = {src};
+            for (int i = 0; i < 2; ++i)
+            {
+                std::string dst = run("duplicate", {{"args", {src}}})[0];
+                run("move", {{"args", {dst}}, {"by", {40.0 - 70.0 * i, 10, 5}}});
+                run("rotate", {{"args", {dst}}, {"by", {20, 50, 80 - 100 * i}}});
+                run("freezeTransforms", {{"args", {dst}}});
+                if (reordered)
+                {
+                    // The same faces stored backwards, with no uvs.
+                    const geo::Mesh m = meshOf(dst);
+                    std::vector<glm::dvec3> points;
+                    std::vector<geo::Index> sizes, corners;
+                    for (geo::Index p = 0; p < m.pointCapacity(); ++p)
+                        points.push_back(m.position(p));
+                    for (geo::Index f = m.faceCapacity(); f-- > 0;)
+                    {
+                        sizes.push_back(m.faceSize(f));
+                        m.forEachFaceCorner(f, [&](geo::Index c) { corners.push_back(m.cornerPoint(c)); });
+                    }
+                    scene::Graph& g = scene::Graph::current();
+                    g.setValue(scene::modifiers::editPlug(g, g.find(dst)->id()),
+                               scene::MeshPtr(std::make_shared<geo::Mesh>(geo::Mesh::fromPolygons(points, sizes, corners))));
+                    g.evaluate();
+                }
+                args.push_back(dst);
+            }
+            run("transferAttributes", {{"args", args}, {"sampleSpace", space}});
+
+            // Face uv areas, sorted: the same layout whichever way a symmetric copy was turned to fit.
+            auto areas = [](const geo::Mesh& m) {
+                auto uv = m.cornerAttrs().get<glm::vec2>("uv0");
+                std::vector<double> out;
+                for (geo::Index f = 0; f < m.faceCapacity() && !uv.empty(); ++f)
+                {
+                    double area = 0.0;
+                    m.forEachFaceCorner(f, [&](geo::Index c) {
+                        const glm::dvec2 a(uv[c]), b(uv[m.cornerNext(c)]);
+                        area += 0.5 * (a.x * b.y - b.x * a.y);
+                    });
+                    out.push_back(area);
+                }
+                std::ranges::sort(out);
+                return out;
+            };
+            const std::vector<double> want = areas(meshOf(src));
+            REQUIRE(!want.empty());
+            for (int i = 1; i < 3; ++i)
+            {
+                const std::vector<double> got = areas(meshOf(args[i]));
+                REQUIRE(got.size() == want.size());
+                for (size_t f = 0; f < want.size(); ++f)
+                    CHECK(got[f] == doctest::Approx(want[f]).epsilon(0.02));
+            }
+        }
 }
 
 TEST_CASE("boolean difference cuts a closed hole")
