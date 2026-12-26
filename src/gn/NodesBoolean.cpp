@@ -49,7 +49,8 @@ void registerBooleanNode()
                                            .cleanup = c.b("cleanup"),
                                            .splitNgons = c.b("splitNgons"),
                                            .filletWidth = std::max(0.0, c.f("filletWidth")),
-                                           .filletSegments = int(std::clamp<int64_t>(c.i("filletSegments"), 1, 64))};
+                                           .filletSegments = int(std::clamp<int64_t>(c.i("filletSegments"), 1, 64)),
+                                           .openMeshes = true};
                 scene::BooleanResult r = scene::meshBoolean(operands, glm::dmat4(1.0), opts);
                 if (!r.ok())
                     throw ExecError("an input " + r.error);
