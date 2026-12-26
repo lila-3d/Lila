@@ -123,6 +123,18 @@ TEST_CASE("boolean on a subdivided block keeps its untouched quads and splits th
     CHECK(sizes[3] < sizes[4]);
 }
 
+TEST_CASE("boolean on an open mesh says how many edges are open")
+{
+    geo::Mesh open = geo::makeCube();
+    geo::deleteFaces(open, std::vector<geo::Index>{0});
+    const geo::Mesh cutter = geo::makeCube();
+    const std::vector<scene::BooleanOperand> operands{{&open, glm::dmat4(1.0)}, {&cutter, glm::translate(glm::dmat4(1.0), glm::dvec3(0.3))}};
+    const scene::BooleanResult r = scene::meshBoolean(operands, glm::dmat4(1.0), {.op = scene::BooleanOp::Union});
+    CHECK(!r.ok());
+    CHECK(r.badOperand == 0);
+    CHECK(r.error.find("4 open edges") != std::string::npos);
+}
+
 TEST_CASE("boolean keeps the base's hard edges and marks the seam")
 {
     geo::Mesh block = geo::makeCube({.width = 100, .height = 100, .depth = 100});

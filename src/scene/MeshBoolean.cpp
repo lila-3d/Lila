@@ -571,6 +571,30 @@ bool requadBand(geo::Mesh& m, std::span<const Index> band, double hardAngle, dou
     geo::weldPoints(m, target);
     return true;
 }
+
+/** Why Manifold refused a mesh, naming the edges that leave it open. */
+std::string notSolid(const geo::Mesh& m, manifold::Manifold::Error status)
+{
+    std::string text = "isn't a closed solid";
+    if (status != manifold::Manifold::Error::NotManifold)
+        return text + " (" + std::to_string(int(status)) + ")";
+    size_t open = 0, shared = 0;
+    for (Index e = 0; e < m.edgeCapacity(); ++e)
+    {
+        if (!m.edgeValid(e) || m.edgeCorner(e) == kInvalid)
+            continue;
+        if (m.isBoundaryEdge(e))
+            ++open;
+        else if (!m.isManifoldEdge(e))
+            ++shared;
+    }
+    std::string why;
+    if (open)
+        why = std::to_string(open) + (open == 1 ? " open edge" : " open edges");
+    if (shared)
+        why += (open ? " and " : "") + std::to_string(shared) + (shared == 1 ? " edge" : " edges") + " shared by three or more faces";
+    return why.empty() ? text : text + ": it has " + why + ". Close its holes with Fill Hole and remove extra faces, then try again";
+}
 } // namespace
 
 std::optional<BooleanOp> booleanOpFromName(std::string_view name)
@@ -605,7 +629,7 @@ BooleanResult meshBoolean(std::span<const BooleanOperand> operands, const glm::d
         offset += uint32_t(operands[i].mesh->faceCapacity());
         if (solid.Status() != manifold::Manifold::Error::NoError)
         {
-            r.error = "isn't a closed solid (" + std::to_string(int(solid.Status())) + ")";
+            r.error = notSolid(*operands[i].mesh, solid.Status());
             r.badOperand = int(i);
             return r;
         }

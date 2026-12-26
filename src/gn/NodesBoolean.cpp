@@ -52,7 +52,7 @@ void registerBooleanNode()
                                            .filletSegments = int(std::clamp<int64_t>(c.i("filletSegments"), 1, 64))};
                 scene::BooleanResult r = scene::meshBoolean(operands, glm::dmat4(1.0), opts);
                 if (!r.ok())
-                    throw ExecError("an input isn't a closed solid");
+                    throw ExecError("an input " + r.error);
                 c.out("mesh", meshGeometry(std::move(r.mesh)));
             },
     });
