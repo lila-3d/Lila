@@ -7750,7 +7750,7 @@ def polyBevelWeight(value: float | None = None, *, v: float | None = None) -> An
     """
 
 def polyBoolean(*objects: Any, operation: str | None = None, keepCutters: bool | None = None, live: bool | None = None, cleanup: bool | None = None, snapDistance: float | None = None, splitNgons: bool | None = None, quadBand: bool | None = None, bandRings: int | None = None, timeout: float | None = None, filletWidth: float | None = None, filletSegments: int | None = None, hardAngle: float | None = None, weightedNormals: bool | None = None) -> Any:
-    """Union, difference or intersection of meshes, with robust, watertight output from Manifold. The seam is cleaned up. Slivers are welded and the n-gons along the cut are split into quads that carry on the edge loops. It has an optional rounded fillet and weighted normals. The first object keeps the result, and the others are deleted unless keepCutters=True.
+    """Union, difference or intersection of meshes, with robust, watertight output from Manifold. The seam is cleaned up. Open meshes work too: their holes count as closed for the cut and are open again after. Slivers are welded and the n-gons along the cut are split into quads that carry on the edge loops. It has an optional rounded fillet and weighted normals. The first object keeps the result, and the others are deleted unless keepCutters=True.
 
     Args:
         objects: base cutters...
