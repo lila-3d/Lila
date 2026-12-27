@@ -76,7 +76,7 @@ QTreeWidgetItem* itemAt(QTreeWidget& tree, const QString& path)
     return nullptr;
 }
 
-void ensureApp()
+void ensurePickerApp()
 {
     if (QApplication::instance())
         return;
@@ -175,7 +175,7 @@ TEST_CASE("usd pick: prims and variants together, and paths that don't exist")
 
 TEST_CASE("usd pick: the window imports the checked prims with the picked variants")
 {
-    ensureApp();
+    ensurePickerApp();
     fresh();
     const std::string file = writeStage("window");
     run("usdPrimPicker", {{"args", {file}}});

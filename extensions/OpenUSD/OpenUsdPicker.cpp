@@ -30,12 +30,12 @@
 #include <map>
 #include <set>
 
+using json = nlohmann::json;
+
 namespace lila::usd
 {
 namespace
 {
-using json = nlohmann::json;
-
 constexpr int kPathRole = Qt::UserRole;
 /** Files with more prims than this open with only the top levels expanded. */
 constexpr int kExpandAll = 300;
@@ -48,7 +48,7 @@ enum Column
     ColumnCount
 };
 
-QString qs(const std::string& s) { return QString::fromStdString(s); }
+QString toQString(const std::string& s) { return QString::fromStdString(s); }
 
 class PrimPicker : public QDialog
 {
@@ -56,7 +56,7 @@ public:
     PrimPicker(QWidget* parent, const std::string& file) : QDialog(parent), mFile(file)
     {
         setObjectName("usdPrimPicker");
-        setWindowTitle("Import USD Prims: " + QFileInfo(qs(file)).fileName());
+        setWindowTitle("Import USD Prims: " + QFileInfo(toQString(file)).fileName());
         setAttribute(Qt::WA_DeleteOnClose);
         resize(760, 560);
 
@@ -157,13 +157,13 @@ private:
         std::function<void(QTreeWidgetItem*, const json&, bool)> add = [&](QTreeWidgetItem* parent, const json& p, bool checked) {
             auto* item = new QTreeWidgetItem(parent);
             const std::string path = p["path"].get<std::string>();
-            const auto was = checks.find(qs(path));
+            const auto was = checks.find(toQString(path));
             if (was != checks.end())
                 checked = was->second != Qt::Unchecked;
-            item->setText(Name, qs(p["name"].get<std::string>()));
-            item->setText(Type, qs(p["type"].get<std::string>()));
-            item->setData(Name, kPathRole, qs(path));
-            item->setToolTip(Name, qs(path) + (path == defaultPrim ? "\nThe file's default prim" : ""));
+            item->setText(Name, toQString(p["name"].get<std::string>()));
+            item->setText(Type, toQString(p["type"].get<std::string>()));
+            item->setData(Name, kPathRole, toQString(path));
+            item->setToolTip(Name, toQString(path) + (path == defaultPrim ? "\nThe file's default prim" : ""));
             if (path == defaultPrim)
             {
                 QFont bold = item->font(Name);
@@ -207,14 +207,14 @@ private:
         for (const json& s : sets)
         {
             const std::string set = s["set"].get<std::string>();
-            const QString selection = qs(s["selection"].get<std::string>());
-            row->addWidget(new QLabel(qs(set), w));
+            const QString selection = toQString(s["selection"].get<std::string>());
+            row->addWidget(new QLabel(toQString(set), w));
             auto* box = new QComboBox(w);
-            box->setObjectName(qs(set));
+            box->setObjectName(toQString(set));
             if (selection.isEmpty())
                 box->addItem("None");
             for (const json& v : s["variants"])
-                box->addItem(qs(v.get<std::string>()), true);
+                box->addItem(toQString(v.get<std::string>()), true);
             if (!selection.isEmpty())
                 box->setCurrentText(selection);
             connect(box, &QComboBox::activated, this, [this, box, path, set](int index) {
