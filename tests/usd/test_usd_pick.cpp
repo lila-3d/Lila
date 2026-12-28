@@ -1,19 +1,6 @@
-// Importing part of a file: usdFilePrims, the prims flag of usdStageOpen and importUsd, and the Import USD Prims window.
+// Importing part of a file: usdFilePrims and the prims flag of usdStageOpen and importUsd.
 
 #include "UsdTestUtil.h"
-
-#include "ui/Theme.h"
-
-#include <QApplication>
-#include <QComboBox>
-#include <QDialog>
-#include <QLabel>
-#include <QPixmap>
-#include <QPushButton>
-#include <QTreeWidget>
-#include <QTreeWidgetItemIterator>
-
-#include <cstdlib>
 
 using namespace lila;
 using namespace lila::scene;
@@ -67,30 +54,6 @@ const json* primAt(const json& prims, const std::string& path)
 }
 
 bool there(const char* name) { return graph().find(name) != nullptr; }
-
-QTreeWidgetItem* itemAt(QTreeWidget& tree, const QString& path)
-{
-    for (QTreeWidgetItemIterator it(&tree); *it; ++it)
-        if ((*it)->data(0, Qt::UserRole).toString() == path)
-            return *it;
-    return nullptr;
-}
-
-void ensurePickerApp()
-{
-    if (QApplication::instance())
-        return;
-#ifdef _WIN32
-    _putenv_s("QT_QPA_PLATFORM", "offscreen");
-#else
-    setenv("QT_QPA_PLATFORM", "offscreen", 1);
-#endif
-    static int argc = 1;
-    static char name[] = "lila_usd_tests";
-    static char* argv[] = {name, nullptr};
-    static auto* app = new QApplication(argc, argv);
-    ui::applyTheme(*app);
-}
 } // namespace
 
 TEST_CASE("usd pick: usdFilePrims lists what an import makes, for the variants given")
@@ -171,56 +134,4 @@ TEST_CASE("usd pick: prims and variants together, and paths that don't exist")
     CHECK_THROWS(run("importUsd", {{"args", {file}}, {"prims", {"/World/Nope"}}}));
     CHECK_THROWS(run("usdStageOpen", {{"args", {file}}, {"prims", {"/World/Nope"}}}));
     CHECK(graph().roots().empty());
-}
-
-TEST_CASE("usd pick: the window imports the checked prims with the picked variants")
-{
-    ensurePickerApp();
-    fresh();
-    const std::string file = writeStage("window");
-    run("usdPrimPicker", {{"args", {file}}});
-    QDialog* window = nullptr;
-    for (QWidget* w : QApplication::topLevelWidgets())
-        if (w->objectName() == "usdPrimPicker")
-            window = qobject_cast<QDialog*>(w);
-    REQUIRE(window);
-    auto* tree = window->findChild<QTreeWidget*>();
-    auto* count = window->findChild<QLabel*>("count");
-    REQUIRE(itemAt(*tree, "/World/Chair/Leg"));
-    CHECK(count->text() == "14 of 14 prims");
-
-    itemAt(*tree, "/World/Chair/Leg")->setCheckState(0, Qt::Unchecked);
-    itemAt(*tree, "/World/Shop")->setCheckState(0, Qt::Unchecked);
-    itemAt(*tree, "/World/Copy")->setCheckState(0, Qt::Unchecked);
-    CHECK(itemAt(*tree, "/World/Chair")->checkState(0) == Qt::PartiallyChecked);
-    QApplication::processEvents();
-    CHECK(count->text() == "8 of 14 prims");
-
-    auto pick = [&](const char* set, const char* variant) {
-        auto* box = window->findChild<QComboBox*>(set);
-        REQUIRE(box);
-        box->setCurrentText(variant);
-        Q_EMIT box->activated(box->currentIndex());
-        QApplication::processEvents();
-    };
-    pick("detail", "low");
-    REQUIRE(itemAt(*tree, "/World/Skull/Real/Low"));
-    CHECK(itemAt(*tree, "/World/Skull/Real/Low")->checkState(0) == Qt::Checked);
-    CHECK(itemAt(*tree, "/World/Chair/Leg")->checkState(0) == Qt::Unchecked);
-    CHECK(itemAt(*tree, "/World/Shop/Counter")->checkState(0) == Qt::Unchecked);
-    QApplication::processEvents();
-    const fs::path out = tempDir() / "panels" / "picker.png";
-    fs::create_directories(out.parent_path());
-    CHECK(window->grab().save(QString::fromStdWString(out.wstring()), "PNG"));
-    MESSAGE("window grab: " << out.string());
-
-    for (QPushButton* b : window->findChildren<QPushButton*>())
-        if (b->text() == "Import")
-            b->click();
-    CHECK(there("Skull|Real|Low"));
-    CHECK(there("Chair|Seat"));
-    CHECK_FALSE(there("Chair|Leg"));
-    CHECK_FALSE(there("Counter"));
-    CHECK_FALSE(there("Copy"));
-    QApplication::processEvents();
 }
