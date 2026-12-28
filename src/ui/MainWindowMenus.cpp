@@ -279,7 +279,7 @@ void MainWindow::buildMenus()
     menus::addActions("Rig/Anim Proxy", {"rig.animProxyTool", "rig.createAnimProxy", "mesh.splitMeshTool", "", "rig.createProxySet", "rig.addToProxySet",
                                         "rig.removeFromProxySet", "", "rig.toggleAnimProxy", "rig.toggleProxyPiece"});
 
-    menu("Deform", "Deform", Area::MenuBar, {}, "", rigAnim);
+    menu("Deform", "Deform", Area::MenuBar, {}, "", {"Model", "Rig", "Animate"});
     menus::addActions("Deform", {"#Morph Targets", "deform.morph", "deform.addMorphTarget", "window.morphTargets"});
     addSubmenu("Deform", "Morph Tools");
     menus::addActions("Deform/Morph Tools", {"deform.editMorphTarget", "deform.extractMorphTarget", "deform.setMorphTarget", "deform.addInBetween",
