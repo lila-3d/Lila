@@ -53,7 +53,7 @@ const json* primAt(const json& prims, const std::string& path)
     return nullptr;
 }
 
-bool there(const char* name) { return graph().find(name) != nullptr; }
+bool inScene(const char* name) { return graph().find(name) != nullptr; }
 } // namespace
 
 TEST_CASE("usd pick: usdFilePrims lists what an import makes, for the variants given")
@@ -81,12 +81,12 @@ TEST_CASE("usd pick: a stage opened with prims keeps to them through a reload an
     const std::string file = writeStage("stage");
     const std::string stage = run("usdStageOpen", {{"args", {file}}, {"prims", {"/World/Chair/Seat", "/World/Lamp"}}});
     auto picked = [&] {
-        CHECK(there("Chair|Seat"));
-        CHECK_FALSE(there("Chair|Leg"));
-        CHECK(there("Lamp|Shade"));
-        CHECK_FALSE(there("Counter"));
-        CHECK_FALSE(there("Copy"));
-        CHECK_FALSE(there("Skull"));
+        CHECK(inScene("Chair|Seat"));
+        CHECK_FALSE(inScene("Chair|Leg"));
+        CHECK(inScene("Lamp|Shade"));
+        CHECK_FALSE(inScene("Counter"));
+        CHECK_FALSE(inScene("Copy"));
+        CHECK_FALSE(inScene("Skull"));
     };
     picked();
     // The lamp's material is inside the shop.
@@ -109,7 +109,7 @@ TEST_CASE("usd pick: a stage opened with prims keeps to them through a reload an
     run("openScene", {{"args", {scene}}, {"force", true}});
     run("usdStageReload");
     picked();
-    CHECK(there("Pebble"));
+    CHECK(inScene("Pebble"));
 }
 
 TEST_CASE("usd pick: a prim others in the file reference stays active for them")
@@ -117,9 +117,9 @@ TEST_CASE("usd pick: a prim others in the file reference stays active for them")
     fresh();
     const std::string file = writeStage("reference");
     run("usdStageOpen", {{"args", {file}}, {"prims", {"/World/Copy"}}});
-    CHECK(there("Copy|Seat"));
-    CHECK(there("Copy|Leg"));
-    CHECK_FALSE(there("Lamp"));
+    CHECK(inScene("Copy|Seat"));
+    CHECK(inScene("Copy|Leg"));
+    CHECK_FALSE(inScene("Lamp"));
 }
 
 TEST_CASE("usd pick: prims and variants together, and paths that don't exist")
@@ -127,8 +127,8 @@ TEST_CASE("usd pick: prims and variants together, and paths that don't exist")
     fresh();
     const std::string file = writeStage("both");
     json r = run("importUsd", {{"args", {file}}, {"prims", {"/World/Skull", "/World/Nope"}}, {"variants", {{"/World/Skull", {{"style", "toon"}}}}}, {"report", true}});
-    CHECK(there("Skull|Toon"));
-    CHECK_FALSE(there("Chair"));
+    CHECK(inScene("Skull|Toon"));
+    CHECK_FALSE(inScene("Chair"));
     CHECK(listed(r["warnings"], "/World/Nope"));
     fresh();
     CHECK_THROWS(run("importUsd", {{"args", {file}}, {"prims", {"/World/Nope"}}}));

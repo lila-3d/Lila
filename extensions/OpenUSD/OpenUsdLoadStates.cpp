@@ -19,9 +19,10 @@
 
 namespace lila::usd
 {
+using json = nlohmann::json;
+
 namespace
 {
-using json = nlohmann::json;
 using scene::Graph;
 using scene::NodeId;
 
