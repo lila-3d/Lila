@@ -250,14 +250,14 @@ using MenuSection = std::function<void(QMenu*, const std::vector<scene::NodeId>&
 LILA_UI_API uint64_t addMenuSection(ext::Context& ctx, MenuSection fill);
 
 /** The dropdown on the Proxy or Unloaded mark of rows with this type of stand-in (scene::standIns). */
-struct LoadMenu
+struct LoadStateMenu
 {
     std::string standInType;
     /** Adds the choices for the objects. current is what the clicked row shows, "proxy", "unloaded" or empty for a group. */
     std::function<void(QMenu*, const std::vector<scene::NodeId>&, const std::string& current)> fill;
 };
-LILA_UI_API uint64_t addLoadMenu(LoadMenu menu);
-LILA_UI_API uint64_t addLoadMenu(ext::Context& ctx, LoadMenu menu);
+LILA_UI_API uint64_t addLoadMenu(LoadStateMenu menu);
+LILA_UI_API uint64_t addLoadMenu(ext::Context& ctx, LoadStateMenu menu);
 
 LILA_UI_API void addRowSource(RowSource source);
 /** Rebuilds every outliner's rows once the event loop comes round; call when a source's rows change. */

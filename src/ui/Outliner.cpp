@@ -285,9 +285,9 @@ std::map<uint64_t, outliner::MenuSection>& menuSections()
     return all;
 }
 
-std::map<uint64_t, outliner::LoadMenu>& loadMenus()
+std::map<uint64_t, outliner::LoadStateMenu>& loadMenus()
 {
-    static std::map<uint64_t, outliner::LoadMenu> all;
+    static std::map<uint64_t, outliner::LoadStateMenu> all;
     return all;
 }
 
@@ -2200,7 +2200,7 @@ OutlinerPanel::OutlinerPanel(QWidget* parent) : QWidget(parent)
 
 namespace lila::ui::outliner
 {
-uint64_t addLoadMenu(LoadMenu menu)
+uint64_t addLoadMenu(LoadStateMenu menu)
 {
     static uint64_t next = 0;
     const uint64_t id = ++next;
@@ -2208,7 +2208,7 @@ uint64_t addLoadMenu(LoadMenu menu)
     return id;
 }
 
-uint64_t addLoadMenu(ext::Context& ctx, LoadMenu menu)
+uint64_t addLoadMenu(ext::Context& ctx, LoadStateMenu menu)
 {
     const uint64_t id = addLoadMenu(std::move(menu));
     return ctx.track("outlinerLoadMenu:" + std::to_string(id), [id] { loadMenus().erase(id); });
