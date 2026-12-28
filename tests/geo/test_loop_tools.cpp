@@ -62,6 +62,14 @@ TEST_CASE("edge loops: several loops follow fraction and spacing")
     std::vector<double> packed = edgeLoopFractions({0.5, 2, 0.3});
     CHECK(packed[1] - packed[0] == doctest::Approx(0.1));
 
+    // Spacing 3, the slider's end, puts the outer loops at the edge's ends whatever the count.
+    for (int count : {2, 3, 8})
+    {
+        std::vector<double> full = edgeLoopFractions({0.5, count, 3.0});
+        CHECK(full.front() == doctest::Approx(0.0).epsilon(0.001));
+        CHECK(full.back() == doctest::Approx(1.0).epsilon(0.001));
+    }
+
     // Pushed against the end, the group slides back onto the edge instead of leaving it.
     std::vector<double> end = edgeLoopFractions({0.0, 2});
     CHECK(end[0] > 0.0);
