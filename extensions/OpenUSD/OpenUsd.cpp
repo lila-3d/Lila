@@ -490,7 +490,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
         def.run = [command = def.name](const Args& a) { return runBackend(command.c_str(), a); };
         return ctx.registerCommand(std::move(def)) != 0;
     };
-    ops::options::setOverride("usdStageOpen", {.hidden = {"prims"}, .choices = {{"state", {{"auto", "Automatic"}, {"full", "Full"}, {"proxy", "Proxy"}, {"unloaded", "Unloaded"}}}, {"materialX", {{"", "Follow Stage"}, {"openPBR", "OpenPBR"}, {"standardSurface", "Standard Surface"}, {"none", "None"}}}}});
+    ops::options::setOverride("usdStageOpen", {.hidden = {"prims"}, .labels = {{"state", "Load"}}, .choices = {{"state", {{"auto", "Automatic"}, {"full", "Full"}, {"proxy", "Proxy"}, {"unloaded", "Unloaded"}}}, {"materialX", {{"", "Follow Stage"}, {"openPBR", "OpenPBR"}, {"standardSurface", "Standard Surface"}, {"none", "None"}}}}});
     const bool stagesOk =
         stageCommand({
             .name = "usdStageOpen",
@@ -701,7 +701,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
                                     .doc = "Universal Scene Description through OpenUSD. Open and Import make a live stage (usdStage). "
                                            "Export writes meshes, materials, skeletons, cameras, lights, curves and animation.",
                                     .extensions = {".usd", ".usda", ".usdc", ".usdz"},
-                                    .import = {.command = "usdStageOpen", .flags = {{"state", "auto"}}},
+                                    .import = {.command = "usdStageOpen", .flags = {{"state", "auto"}}, .dialogFlags = {"state"}},
                                     .exportSelection = {.command = "exportUsd"}}))
         return 4;
     if (!io::translators::add(ctx, {.id = "mtlx",
