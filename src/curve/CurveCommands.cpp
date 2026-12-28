@@ -15,6 +15,7 @@
 #include "curve/SketchNode.h"
 #include "curve/StrapNode.h"
 #include "curve/PlanarNodes.h"
+#include "core/Log.h"
 #include "ops/Command.h"
 #include "ops/CommandOptions.h"
 #include "scene/Components.h"
@@ -75,6 +76,15 @@ std::vector<Node*> curvesOf(const Args& a, const char* cmd, size_t from = 0)
     for (const std::string& name : names)
         out.push_back(&curveNamed(graph(), name, cmd));
     return out;
+}
+
+/** Whether one of the two curves is closed and the other open: a profile and its path, which is a sweep. */
+bool looksLikeSweep(Graph& g, const Node& a, const Node& b)
+{
+    g.evaluate();
+    const Splines& sa = splinesOf(g.value({a.id(), CurveShape::kLocal, -1}));
+    const Splines& sb = splinesOf(g.value({b.id(), CurveShape::kLocal, -1}));
+    return !sa.empty() && !sb.empty() && sa.front().closed != sb.front().closed;
 }
 
 /** Replaces a curve's splines, freezing any history feeding it. */
@@ -481,6 +491,8 @@ void registerCommands()
                 rails.push_back(&curveNamed(graph(), r.get<std::string>(), "loft"));
             if (rails.size() > 2)
                 throw CommandError("loft: at most two rails");
+            if (cs.size() == 2 && rails.empty() && looksLikeSweep(graph(), *cs[0], *cs[1]))
+                log::warn("loft: joined an open and a closed curve. To run a profile along a path, use Sweep");
             return meshOp("curveLoft", a, [&](Graph& g, Node& op) {
                 for (Node* c : cs)
                     g.connect(worldSpace(*c), {op.id(), op.type().attrIndex("sections")});
