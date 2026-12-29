@@ -7762,7 +7762,7 @@ def polyBoolean(*objects: Any, operation: str | None = None, keepCutters: bool |
 
     Args:
         objects: base cutters...
-        operation: union, difference or intersection. One of 'union', 'difference', 'intersection'. Default 'difference'.
+        operation: union, difference (the first minus the rest), differenceReversed (the last minus the rest, and the last keeps the result) or intersection. One of 'union', 'difference', 'differenceReversed', 'intersection'. Default 'difference'.
         keepCutters: Keep the cutter objects (hidden). Default False.
         live: Keep it live instead of baking. There is a boolean modifier per cutter, so moving or editing a cutter updates the cut. The cutters go in a template display layer (BooleanCutters). They show as grey wire you select from the outliner. Default False.
         cleanup: Weld slivers and stray points along the seam. Default True.
