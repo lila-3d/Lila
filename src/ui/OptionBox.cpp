@@ -1121,3 +1121,10 @@ void install()
     actions::bindCommand("rig.bindSkinHeatmap", "skinCluster", {{"method", "heatmap"}});
 }
 } // namespace lila::ui::optionBox
+            if (!hasCorner())
+                return true;
+    /** A split button's arrow owns the corner, so its options open by right-click or Shift+click only. */
+    bool hasCorner() const { return mButton->popupMode() != QToolButton::MenuButtonPopup; }
+
+        if (!hasCorner())
+            return false;

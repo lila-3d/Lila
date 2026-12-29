@@ -23,6 +23,9 @@
 
 #include <cstdlib>
 
+#include <QTimer>
+#include <QToolButton>
+#include <QThread>
 using namespace lila;
 
 namespace
@@ -158,6 +161,44 @@ TEST_CASE("choice fields give each option its own tip, and the closed combo the 
 {
     if (!ops::find("tipProbe"))
         ops::registerCommand({.name = "tipProbe",
+TEST_CASE("a split button's arrow opens its menu, not the main action's options")
+{
+    ui::actions::add({.id = "test.splitProbe", .label = "Split Probe", .category = "Mesh", .doc = "Probe.", .command = "boxProbe"});
+    QWidget host;
+    QToolButton* split = ui::controls::splitRow("test.splitProbe", {"test.splitProbe"}, "layers-subtract", &host, "Split");
+    QToolButton* plain = ui::controls::row("test.splitProbe", "layers-subtract", &host, "Plain");
+    for (QToolButton* b : {split, plain})
+        b->resize(160, 26);
+    host.show();
+    auto dialog = [] {
+        for (QWidget* w : QApplication::topLevelWidgets())
+            if (auto* d = qobject_cast<QDialog*>(w); d && d->isVisible() && d->windowTitle() == "Split Probe Options")
+                return d;
+        return static_cast<QDialog*>(nullptr);
+    };
+    auto pressCorner = [](QToolButton* b) {
+        const QPoint at(b->width() - 4, b->height() - 4);
+        QMouseEvent press(QEvent::MouseButtonPress, at, b->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(b, &press);
+    };
+    // The menu runs its own event loop, so it is closed from inside.
+    bool menuShown = false;
+    QTimer::singleShot(200, [&] {
+        if (QWidget* menu = QApplication::activePopupWidget())
+        {
+            menuShown = true;
+            menu->close();
+        }
+    });
+    pressCorner(split);
+    CHECK(menuShown);
+    CHECK_FALSE(dialog());
+    pressCorner(plain);
+    REQUIRE(dialog());
+    dialog()->close();
+    ui::actions::remove("test.splitProbe");
+}
+
                                .doc = "Probe.",
                                .flags = {{"mode", "", ArgType::String, "slerp", "slerp: constant speed. smooth: cubic.", {"slerp", "smooth"}}},
                                .undoable = false,
