@@ -66,7 +66,7 @@ struct Keyed
     }
 };
 
-void near(const D3& a, const D3& b)
+void samePlace(const D3& a, const D3& b)
 {
     CAPTURE(a.x);
     CAPTURE(a.y);
@@ -83,16 +83,16 @@ TEST_CASE("point keys: Set Key keys the selected points and nothing else")
     CHECK(anim::animatedPlugs(k.g(), k.id()).size() == 3);
     k.at(1.0);
     k.move({0, 10, 0});
-    near(k.point(1), {10, 10, 0});
+    samePlace(k.point(1), {10, 10, 0});
     doCmd("setKeyframe");
     k.at(0.0);
-    near(k.point(1), {10, 0, 0});
+    samePlace(k.point(1), {10, 0, 0});
     k.at(0.5);
     CHECK(k.point(1).y > 1.0);
     CHECK(k.point(1).y < 9.0);
-    near(k.point(2), {20, 0, 0});
+    samePlace(k.point(2), {20, 0, 0});
     k.at(1.0);
-    near(k.point(1), {10, 10, 0});
+    samePlace(k.point(1), {10, 10, 0});
 
     components::setMode(ComponentMode::Object);
     doCmd("setKeyframe");
@@ -105,19 +105,19 @@ TEST_CASE("point keys: a move holds until the time changes, or keys with Auto Ke
     k.lift(1);
     k.at(0.0);
     k.move({0, 0, 5});
-    near(k.point(1), {10, 0, 5});
+    samePlace(k.point(1), {10, 0, 5});
     doCmd("undo");
-    near(k.point(1), {10, 0, 0});
+    samePlace(k.point(1), {10, 0, 0});
     k.move({0, 0, 5});
     k.at(1.0);
     k.at(0.0);
-    near(k.point(1), {10, 0, 0});
+    samePlace(k.point(1), {10, 0, 0});
 
     anim::setAutoKey(true);
     k.move({0, 0, 5});
     k.at(1.0);
     k.at(0.0);
-    near(k.point(1), {10, 0, 5});
+    samePlace(k.point(1), {10, 0, 5});
     k.pick(2);
     k.move({0, 0, 5});
     CHECK(anim::animatedPlugs(k.g(), k.id()).size() == 3);
@@ -161,7 +161,7 @@ TEST_CASE("point keys: undo takes the keys and their plugs away")
     doCmd("undo");
     CHECK(!curve::pointkeys::any(*k.g().node(k.id())));
     CHECK(anim::animatedPlugs(k.g(), k.id()).empty());
-    near(k.point(1), {10, 0, 0});
+    samePlace(k.point(1), {10, 0, 0});
     doCmd("redo");
     CHECK(anim::animatedPlugs(k.g(), k.id()).size() == 3);
 }
@@ -180,7 +180,7 @@ TEST_CASE("point keys: they stay on their point through edits of the curve")
         // A NURBS insert moves the control points around it to keep the shape; the others leave them.
         const D3 rest = k.point(3);
         if (k.shape().front().kind != curve::Kind::Nurbs)
-            near(rest, was);
+            samePlace(rest, was);
         k.at(1.0);
         CHECK(k.point(3).x == doctest::Approx(rest.x));
         CHECK(k.point(3).y == doctest::Approx(10.0));
@@ -189,7 +189,7 @@ TEST_CASE("point keys: they stay on their point through edits of the curve")
         doCmd("reverseCurve", {{"args", {k.name}}});
         CHECK(k.point(1).y == doctest::Approx(10.0));
         k.at(0.0);
-        near(k.point(1), rest);
+        samePlace(k.point(1), rest);
     }
 }
 
@@ -201,9 +201,9 @@ TEST_CASE("point keys: deleting points")
     doCmd("deleteCurvePoints");
     REQUIRE(k.shape().front().size() == 3);
     k.at(0.0);
-    near(k.point(1), {20, 0, 0});
+    samePlace(k.point(1), {20, 0, 0});
     k.at(1.0);
-    near(k.point(1), {20, 10, 0});
+    samePlace(k.point(1), {20, 10, 0});
 
     const size_t nodes = k.g().nodes().size();
     k.pick(1);
@@ -212,9 +212,9 @@ TEST_CASE("point keys: deleting points")
     CHECK(k.g().nodes().size() == nodes - 3);
     doCmd("undo");
     k.at(0.0);
-    near(k.point(1), {20, 0, 0});
+    samePlace(k.point(1), {20, 0, 0});
     k.at(1.0);
-    near(k.point(1), {20, 10, 0});
+    samePlace(k.point(1), {20, 10, 0});
 }
 
 TEST_CASE("point keys: a cut that rebuilds the curve finds the point again")
@@ -224,9 +224,9 @@ TEST_CASE("point keys: a cut that rebuilds the curve finds the point again")
     doCmd("detachCurve", {{"args", {k.name}}, {"parameter", 2.0}});
     REQUIRE(k.shape().front().size() == 3);
     k.at(0.0);
-    near(k.point(1), {10, 0, 0});
+    samePlace(k.point(1), {10, 0, 0});
     k.at(1.0);
-    near(k.point(1), {10, 10, 0});
+    samePlace(k.point(1), {10, 10, 0});
 }
 
 TEST_CASE("point keys: an opened loop moves both ends with their key")
@@ -236,8 +236,8 @@ TEST_CASE("point keys: an opened loop moves both ends with their key")
     doCmd("openCurve", {{"args", {k.name}}});
     REQUIRE(k.shape().front().size() == 5);
     k.at(1.0);
-    near(k.point(0), {0, 10, 0});
-    near(k.point(4), {0, 10, 0});
+    samePlace(k.point(0), {0, 10, 0});
+    samePlace(k.point(4), {0, 10, 0});
 }
 
 TEST_CASE("point keys: Bezier handles ride their point, and take keys of their own")
@@ -250,15 +250,15 @@ TEST_CASE("point keys: Bezier handles ride their point, and take keys of their o
     k.at(0.0);
     const D3 rest = out();
     k.at(1.0);
-    near(out(), rest + D3(0, 10, 0));
+    samePlace(out(), rest + D3(0, 10, 0));
 
     k.pick(1, curve::PointRole::HandleR);
     k.at(0.0);
     CHECK(doCmd("setKeyframe") == 3);
     k.at(1.0);
-    near(out(), rest);
+    samePlace(out(), rest);
     doCmd("reverseCurve", {{"args", {k.name}}});
-    near(k.shape().front().handleL.at(2), rest);
+    samePlace(k.shape().front().handleL.at(2), rest);
 }
 
 TEST_CASE("point keys: a NURBS edit point keys the control points it moves")
@@ -371,9 +371,9 @@ TEST_CASE("point keys: freezing transforms carries them")
     const D3 b = curve::splinesOf(k.g().value({k.id(), curve::CurveShape::kWorldSpace, -1})).front().points[1];
     k.at(0.0);
     doCmd("freezeTransforms", {{"args", {k.name}}});
-    near(k.point(1), a);
+    samePlace(k.point(1), a);
     k.at(1.0);
-    near(k.point(1), b);
+    samePlace(k.point(1), b);
 }
 
 TEST_CASE("point keys: saved, loaded and duplicated")
@@ -388,9 +388,9 @@ TEST_CASE("point keys: saved, loaded and duplicated")
     doCmd("newScene");
     doCmd("openScene", {{"args", {path}}});
     k.at(0.0);
-    near(k.point(1), {10, 0, 0});
+    samePlace(k.point(1), {10, 0, 0});
     k.at(1.0);
-    near(k.point(1), {10, 10, 0});
+    samePlace(k.point(1), {10, 10, 0});
     std::filesystem::remove(path);
 }
 
