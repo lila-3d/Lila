@@ -555,6 +555,7 @@ PlugValue sweepRun(const Node& n)
     so.roundSegments = int(std::max<int64_t>(1, i(n, "roundSegments")));
     so.miter = b(n, "miter");
     so.uv = stripUvOf(n, {});
+    so.range = pathRangeOf(n);
     so.flip = b(n, "flip");
     double every = f(n, "splitEvery");
     int64_t shape = i(n, "profileShape");
@@ -671,6 +672,7 @@ PlugValue loftRun(const Node& n)
     o.closeLoft = b(n, "closeLoft");
     o.caps = b(n, "caps");
     o.autoAlign = b(n, "autoAlign");
+    o.range = pathRangeOf(n);
     o.flip = b(n, "flip");
     return meshValue(loft(secs, o, rails));
 }
@@ -811,6 +813,8 @@ void registerHistoryTypes()
                                   bAttr("miter", true, "At corners, set the profile in the bisector plane so walls keep their width."),
                                   fAttr("splitEvery", 0.0, "Split the body into parts (own UV island and part id) every this many cm. 0 is none.", 0.0),
                                   bAttr("flip", false, "Flip the faces.")};
+    for (AttrDef& a : pathRangeAttrs("the path", "Twist, scale and UVs stay where they are along the whole path."))
+        sweep.push_back(std::move(a));
     for (AttrDef& a : stripUvAttrs({}, true))
         sweep.push_back(std::move(a));
     for (AttrDef& a : tessAttrs(2))
@@ -841,6 +845,8 @@ void registerHistoryTypes()
                       bAttr("closeLoft", false, "Join the last section back to the first."), bAttr("caps", false, "Cap the ends of closed sections."),
                       bAttr("autoAlign", true, "Line closed sections up by turning and reversing them."), bAttr("flip", false, "Flip the faces.")})
         lo.push_back(a);
+    for (AttrDef& a : pathRangeAttrs("the loft, first section to last", "The shape and UVs stay where they are."))
+        lo.push_back(std::move(a));
     for (AttrDef& a : tessAttrs(1))
         lo.push_back(a);
     lo.push_back(meshOut());
