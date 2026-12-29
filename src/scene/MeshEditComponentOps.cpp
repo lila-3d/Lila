@@ -334,6 +334,17 @@ void registerMeshEditComponentCommands()
                 return edges(geo::knifeApply(m, plan));
             }, false, nullptr, given.empty() ? nullptr : &given);
         },
+        .version = 2,
+        // Version 1's spacing was a multiple of even spacing: 1 spaced the loops evenly and (count+1)/(count-1) filled the edge.
+        .upgraders = {[](json call) {
+            const int count = call.value("count", 1);
+            if (count > 1 && call.contains("spacing"))
+            {
+                const double s = std::max(0.0, call["spacing"].get<double>());
+                call["spacing"] = s <= 1.0 ? s * 0.5 : std::min(1.0, 0.5 + (s - 1.0) * (count - 1) * 0.25);
+            }
+            return call;
+        }},
     });
 
     ops::registerCommand({

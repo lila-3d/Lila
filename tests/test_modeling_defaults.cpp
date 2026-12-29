@@ -47,6 +47,16 @@ TEST_CASE("polyInsertLoop follows symmetry")
     CHECK(faces(plane) == 8);
 }
 
+TEST_CASE("polyInsertLoop version 1 spacing upgrades to the same loops")
+{
+    std::string name = "polyInsertLoop";
+    CHECK(ops::upgradeCall(name, {{"count", 3}, {"spacing", 1.0}}, 1)["spacing"].get<double>() == doctest::Approx(0.5));
+    CHECK(ops::upgradeCall(name, {{"count", 3}, {"spacing", 0.5}}, 1)["spacing"].get<double>() == doctest::Approx(0.25));
+    CHECK(ops::upgradeCall(name, {{"count", 3}, {"spacing", 1.5}}, 1)["spacing"].get<double>() == doctest::Approx(0.75));
+    CHECK(ops::upgradeCall(name, {{"count", 2}, {"spacing", 3.0}}, 1)["spacing"].get<double>() == doctest::Approx(1.0));
+    CHECK_FALSE(ops::upgradeCall(name, {{"count", 3}}, 1).contains("spacing"));
+}
+
 TEST_CASE("polyInsertLoop spreads several loops round fraction under symmetry")
 {
     run("newScene");
