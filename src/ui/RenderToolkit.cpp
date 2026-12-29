@@ -432,9 +432,13 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         QFormLayout* rf = form(mRangeBox);
         mStart = controls::valueField(-1e6, 1e6, 0, {}, mRangeBox);
         mEnd = controls::valueField(-1e6, 1e6, 0, {}, mRangeBox);
-        mStart->setToolTip("First frame. The playback range's until set");
-        mEnd->setToolTip("Last frame. The playback range's until set");
-        rf->addRow("Range", hbox(mRangeBox, {mStart, dimText("to", mRangeBox), mEnd}));
+        mStart->setToolTip("First frame. Typing one makes the range custom");
+        mEnd->setToolTip("Last frame. Typing one makes the range custom");
+        mRange = new controls::Segmented(mRangeBox);
+        mRange->add("Playback", {}, "The timeline's playback range, and any change to it", 0);
+        mRange->add("Custom", {}, "The frames set here", 1);
+        rf->addRow("Range", mRange);
+        rf->addRow("Frames", hbox(mRangeBox, {mStart, dimText("to", mRangeBox), mEnd}));
         mStep = controls::valueField(0.01, 1000.0, 2, {}, mRangeBox);
         mStep->setToolTip("Frames between renders: 2 renders every other frame");
         setSpinDefault(mStep, 1.0);
@@ -542,8 +546,26 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         v->addWidget(mLapseBox);
         mFramesSection = add("Frames", box);
 
-        connect(mStart, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("start", x); });
-        connect(mEnd, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("end", x); });
+        connect(mRange, &controls::Segmented::picked, this, [this](int i) {
+            if (i == 1)
+            {
+                if (mCustomRange)
+                {
+                    QSignalBlocker a(mStart), b(mEnd);
+                    mStart->setValue(mCustomRange->first);
+                    mEnd->setValue(mCustomRange->second);
+                }
+                storeRange();
+                return;
+            }
+            mCustomRange = {mStart->value(), mEnd->value()};
+            json& o = scene::renderSettings().output;
+            o.erase("start");
+            o.erase("end");
+            scene::renderSettingsChanged();
+        });
+        connect(mStart, &QDoubleSpinBox::valueChanged, this, [this] { storeRange(); });
+        connect(mEnd, &QDoubleSpinBox::valueChanged, this, [this] { storeRange(); });
         connect(mStep, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("step", x); });
         connect(mSpin, &QComboBox::currentIndexChanged, this, [this](int) { store("spin", mSpin->currentData().toString().toStdString()); });
         connect(mTurnFrames, &QSpinBox::valueChanged, this, [this](int n) { store("frames", n); });
@@ -575,6 +597,10 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         mWrite->add("Video", {}, "A video only", 1);
         mWrite->add("Both", {}, "Numbered images and a video of them", 2);
         mOutForm->addRow("Write", mWrite);
+        mImageFormat = new QComboBox(box);
+        for (auto [label, ext] : {std::pair{"PNG", "png"}, {"EXR (linear light)", "exr"}, {"TIFF", "tif"}, {"TGA", "tga"}, {"PSD", "psd"}, {"JPEG (no transparency)", "jpg"}})
+            mImageFormat->addItem(label, ext);
+        mOutForm->addRow("Image Format", mImageFormat);
         mOutForm->addRow("Images", pathField(box, mImages, [this](const QString& from) {
                              return fileDialog::getSaveFileName(this, "Rendered Images", from, "Images (*.png *.exr *.jpg *.tif *.tga *.psd)");
                          }));
@@ -582,6 +608,15 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         mOutForm->addRow("Video", pathField(box, mVideo, [this](const QString& from) {
                              return fileDialog::getSaveFileName(this, "Video", from, "MP4 (*.mp4);;MKV (*.mkv);;MOV (*.mov)");
                          }));
+        mVideoFormat = new QComboBox(box);
+        for (auto [label, ext, tip] : {std::tuple{"MP4", "mp4", "Plays everywhere. Not playable until the render finishes"},
+                                       std::tuple{"MKV (survives a crash)", "mkv", "Saved as it renders, so the finished frames play if the render stops early"},
+                                       std::tuple{"MOV (keeps transparency)", "mov", "ProRes 4444, for editing and compositing. Large files"}})
+        {
+            mVideoFormat->addItem(label, ext);
+            mVideoFormat->setItemData(mVideoFormat->count() - 1, tip, Qt::ToolTipRole);
+        }
+        mOutForm->addRow("Video Format", mVideoFormat);
         mCodec = new controls::Segmented(box);
         mCodec->add("H.264", {}, "Plays everywhere", 0);
         mCodec->add("HEVC", {}, "Smaller files at the same quality, but some players lack it", 1);
@@ -594,13 +629,11 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         setSpinDefault(quality, 0.6);
         mQuality = quality;
         mOutForm->addRow("Quality", mQuality);
+        mNoAlpha = controls::warningBanner(box);
+        mOutForm->addRow(mNoAlpha);
         mWrites = dimText({}, box);
         mWrites->setWordWrap(true);
         mWrites->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        mImageFormat = new QComboBox(box);
-        for (auto [label, ext] : {std::pair{"PNG", "png"}, {"EXR (linear light)", "exr"}, {"TIFF", "tif"}, {"TGA", "tga"}, {"PSD", "psd"}, {"JPEG (no transparency)", "jpg"}})
-            mImageFormat->addItem(label, ext);
-        mOutForm->addRow("Image Format", mImageFormat);
         mOutForm->addRow("Writes", mWrites);
         add("Output", box);
 
@@ -608,17 +641,10 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
             store("write", std::string(kWrites[std::clamp(i, 0, 2)]));
             refresh();
         });
-        mVideoFormat = new QComboBox(box);
-        for (auto [label, ext, tip] : {std::tuple{"MP4", "mp4", "Plays everywhere. Not playable until the render finishes"},
-                                       std::tuple{"MKV (survives a crash)", "mkv", "Saved as it renders, so the finished frames play if the render stops early"},
-                                       std::tuple{"MOV (keeps transparency)", "mov", "ProRes 4444, for editing and compositing. Large files"}})
-        {
-            mVideoFormat->addItem(label, ext);
-            mVideoFormat->setItemData(mVideoFormat->count() - 1, tip, Qt::ToolTipRole);
-        }
-        mOutForm->addRow("Video Format", mVideoFormat);
         connect(mImages, &QLineEdit::editingFinished, this, [this] { store(pathKey("path").c_str(), mImages->text().trimmed().toStdString()); });
         connect(mVideo, &QLineEdit::editingFinished, this, [this] { store(pathKey("video").c_str(), mVideo->text().trimmed().toStdString()); });
+        connect(mImageFormat, &QComboBox::activated, this, [this] { pickFormat("imageFormat", "path", mImageFormat->currentData().toString().toStdString()); });
+        connect(mVideoFormat, &QComboBox::activated, this, [this] { pickFormat("container", "video", mVideoFormat->currentData().toString().toStdString()); });
         connect(mCodec, &controls::Segmented::picked, this, [this](int i) { store("codec", std::string(i ? "hevc" : "h264")); });
         connect(mQuality, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("quality", x); });
     }
@@ -629,8 +655,6 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
     actionsLayout->setContentsMargins(0, 0, 0, 0);
     actionsLayout->setSpacing(4);
     root->addWidget(mActions);
-        mNoAlpha = controls::warningBanner(box);
-        mOutForm->addRow(mNoAlpha);
     mRebuild = new QTimer(this);
     mRebuild->setSingleShot(true);
     mRebuild->setInterval(0);
@@ -643,10 +667,12 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
     mSettingsListener = scene::addRenderSettingsListener([this] { refresh(); });
     QPointer<RenderToolkit> self(this);
     mPrefsListener = PrefStore::get().onChanged([self](const std::string& file) {
-        connect(mImageFormat, &QComboBox::activated, this, [this] { pickFormat("imageFormat", "path", mImageFormat->currentData().toString().toStdString()); });
-        connect(mVideoFormat, &QComboBox::activated, this, [this] { pickFormat("container", "video", mVideoFormat->currentData().toString().toStdString()); });
         if (self && file == "general")
             self->mRefresh->start();
+    });
+    mPlaybackListener = scene::anim::addPlaybackListener([this] {
+        if (mRange->current() == 0 && mStart && !scene::anim::playDirection())
+            refresh();
     });
     mResultListener = renderRun::addListener([this] { refreshResult(); });
     mHistoryEvents = events::subscribe(events::Event::UndoStackChanged, [this](const events::EventData&) {
@@ -663,6 +689,7 @@ RenderToolkit::~RenderToolkit()
     scene::removeRenderSettingsListener(mSettingsListener);
     PrefStore::get().removeOnChanged(mPrefsListener);
     renderRun::removeListener(mResultListener);
+    scene::anim::removePlaybackListener(mPlaybackListener);
     events::unsubscribe(mHistoryEvents);
 }
 
@@ -791,6 +818,24 @@ void RenderToolkit::store(const char* key, const json& v)
     scene::renderSettingsChanged();
 }
 
+void RenderToolkit::storeRange()
+{
+    mCustomRange = {mStart->value(), mEnd->value()};
+    json& o = scene::renderSettings().output;
+    o["start"] = mStart->value();
+    o["end"] = mEnd->value();
+    scene::renderSettingsChanged();
+}
+
+void RenderToolkit::pickFormat(const char* setting, const char* path, const std::string& ext)
+{
+    json& o = scene::renderSettings().output;
+    o[setting] = ext;
+    if (const std::string key = pathKey(path), typed = o.value(key, std::string()); !typed.empty())
+        o[key] = renderOutput::withExtension(typed, ext);
+    scene::renderSettingsChanged();
+}
+
 void RenderToolkit::refresh()
 {
     const scene::RenderSettings& r = scene::renderSettings();
@@ -818,15 +863,6 @@ void RenderToolkit::refresh()
     if (!mHeight->hasFocus())
         mHeight->setValue(r.height);
     const double scale = value("scale", 100.0);
-void RenderToolkit::pickFormat(const char* setting, const char* path, const std::string& ext)
-{
-    json& o = scene::renderSettings().output;
-    o[setting] = ext;
-    if (const std::string key = pathKey(path), typed = o.value(key, std::string()); !typed.empty())
-        o[key] = renderOutput::withExtension(typed, ext);
-    scene::renderSettingsChanged();
-}
-
     mScale->setValue(scale);
     mSize->setText(QString("%1 %2 %3").arg(int(std::lround(r.width * scale / 100.0))).arg(QChar(0x00D7)).arg(int(std::lround(r.height * scale / 100.0))));
     mSize->setVisible(std::abs(scale - 100.0) > 1e-6);
@@ -854,6 +890,7 @@ void RenderToolkit::pickFormat(const char* setting, const char* path, const std:
     mLapseOff->setVisible(shotIndex == 3 && !mRecording);
     mLapseBox->setVisible(shotIndex == 3 && mRecording);
     const scene::anim::Playback& pb = scene::anim::playback();
+    mRange->setCurrent(output().contains("start") || output().contains("end") ? 1 : 0);
     mStart->setValue(value("start", std::round(scene::anim::frameOf(pb.minTime))));
     mEnd->setValue(value("end", std::round(scene::anim::frameOf(pb.maxTime))));
     mStep->setValue(value("step", 1.0));
@@ -899,6 +936,8 @@ void RenderToolkit::pickFormat(const char* setting, const char* path, const std:
     const bool video = shotIndex != 0 && writeIndex != 0;
     mOutForm->setRowVisible(mWrite, shotIndex != 0);
     mOutForm->setRowVisible(mImages->parentWidget(), images);
+    mOutForm->setRowVisible(mImageFormat, images);
+    mOutForm->setRowVisible(mVideoFormat, video);
     mOutForm->setRowVisible(mVideo->parentWidget(), video);
     const std::string imageExt = renderOutput::extension(renderOutput::shotPath("path", kShots[shotIndex]));
     const std::string videoExt = renderOutput::extension(renderOutput::shotPath("video", kShots[shotIndex]));
@@ -947,8 +986,6 @@ void RenderToolkit::pickFormat(const char* setting, const char* path, const std:
         {
             files << QFileInfo(QString::fromStdString(videoPath)).fileName();
             full << QString::fromStdString(videoPath);
-    mOutForm->setRowVisible(mImageFormat, images);
-    mOutForm->setRowVisible(mVideoFormat, video);
         }
     }
     mWrites->setText(files.join("\n"));
