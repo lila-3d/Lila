@@ -379,8 +379,12 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         mMotionBlur = new QCheckBox("Motion Blur", box);
         mMotionBlur->setToolTip("Blurs what moves across the camera's shutter");
         mTransparent = new QCheckBox("Transparent", box);
-        mTransparent->setToolTip("No backdrop: alpha is coverage (png, tif, exr, psd)");
+        mTransparent->setToolTip("No backdrop. PNG, TIFF, TGA, EXR, PSD and MOV keep the transparency");
         f->addRow("", hbox(box, {mMotionBlur, mTransparent}));
+        mAlpha = new controls::Segmented(box);
+        mAlpha->add("Straight", {}, "Soft edges keep their full color. Pick the same in the app that opens the files", 0);
+        mAlpha->add("Premultiplied", {}, "Soft edges are mixed with black. EXR files always are", 1);
+        f->addRow("Alpha", mAlpha);
         add("Picture", box);
 
         connect(mCamera, &QComboBox::currentIndexChanged, this, [this](int) { store("camera", mCamera->currentData().toString().toStdString()); });
@@ -414,6 +418,7 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         });
         connect(mMotionBlur, &QCheckBox::toggled, this, [this](bool on) { store("motionBlur", on); });
         connect(mTransparent, &QCheckBox::toggled, this, [this](bool on) { store("transparent", on); });
+        connect(mAlpha, &controls::Segmented::picked, this, [this](int i) { store("alpha", std::string(i ? "premultiplied" : "straight")); });
     }
 
     // Frames: the range for Range, the turn for Turntable, the pace and camera move for Timelapse, nothing for Frame.
@@ -567,15 +572,15 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         mOutForm = form(box);
         mWrite = new controls::Segmented(box);
         mWrite->add("Images", {}, "Numbered images only", 0);
-        mWrite->add("Video", {}, "An .mp4 only", 1);
-        mWrite->add("Both", {}, "Numbered images and an .mp4 of them", 2);
+        mWrite->add("Video", {}, "A video only", 1);
+        mWrite->add("Both", {}, "Numbered images and a video of them", 2);
         mOutForm->addRow("Write", mWrite);
         mOutForm->addRow("Images", pathField(box, mImages, [this](const QString& from) {
                              return fileDialog::getSaveFileName(this, "Rendered Images", from, "Images (*.png *.exr *.jpg *.tif *.tga *.psd)");
                          }));
-        mImages->setToolTip("#### stands for the frame number. The extension picks the format: exr keeps linear light.");
+        mImages->setToolTip("#### stands for the frame number");
         mOutForm->addRow("Video", pathField(box, mVideo, [this](const QString& from) {
-                             return fileDialog::getSaveFileName(this, "Video", from, "MP4 video (*.mp4)");
+                             return fileDialog::getSaveFileName(this, "Video", from, "MP4 (*.mp4);;MKV (*.mkv);;MOV (*.mov)");
                          }));
         mCodec = new controls::Segmented(box);
         mCodec->add("H.264", {}, "Plays everywhere", 0);
@@ -592,6 +597,10 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         mWrites = dimText({}, box);
         mWrites->setWordWrap(true);
         mWrites->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        mImageFormat = new QComboBox(box);
+        for (auto [label, ext] : {std::pair{"PNG", "png"}, {"EXR (linear light)", "exr"}, {"TIFF", "tif"}, {"TGA", "tga"}, {"PSD", "psd"}, {"JPEG (no transparency)", "jpg"}})
+            mImageFormat->addItem(label, ext);
+        mOutForm->addRow("Image Format", mImageFormat);
         mOutForm->addRow("Writes", mWrites);
         add("Output", box);
 
@@ -599,6 +608,15 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
             store("write", std::string(kWrites[std::clamp(i, 0, 2)]));
             refresh();
         });
+        mVideoFormat = new QComboBox(box);
+        for (auto [label, ext, tip] : {std::tuple{"MP4", "mp4", "Plays everywhere. Not playable until the render finishes"},
+                                       std::tuple{"MKV (survives a crash)", "mkv", "Saved as it renders, so the finished frames play if the render stops early"},
+                                       std::tuple{"MOV (keeps transparency)", "mov", "ProRes 4444, for editing and compositing. Large files"}})
+        {
+            mVideoFormat->addItem(label, ext);
+            mVideoFormat->setItemData(mVideoFormat->count() - 1, tip, Qt::ToolTipRole);
+        }
+        mOutForm->addRow("Video Format", mVideoFormat);
         connect(mImages, &QLineEdit::editingFinished, this, [this] { store(pathKey("path").c_str(), mImages->text().trimmed().toStdString()); });
         connect(mVideo, &QLineEdit::editingFinished, this, [this] { store(pathKey("video").c_str(), mVideo->text().trimmed().toStdString()); });
         connect(mCodec, &controls::Segmented::picked, this, [this](int i) { store("codec", std::string(i ? "hevc" : "h264")); });
@@ -611,6 +629,8 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
     actionsLayout->setContentsMargins(0, 0, 0, 0);
     actionsLayout->setSpacing(4);
     root->addWidget(mActions);
+        mNoAlpha = controls::warningBanner(box);
+        mOutForm->addRow(mNoAlpha);
     mRebuild = new QTimer(this);
     mRebuild->setSingleShot(true);
     mRebuild->setInterval(0);
@@ -623,6 +643,8 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
     mSettingsListener = scene::addRenderSettingsListener([this] { refresh(); });
     QPointer<RenderToolkit> self(this);
     mPrefsListener = PrefStore::get().onChanged([self](const std::string& file) {
+        connect(mImageFormat, &QComboBox::activated, this, [this] { pickFormat("imageFormat", "path", mImageFormat->currentData().toString().toStdString()); });
+        connect(mVideoFormat, &QComboBox::activated, this, [this] { pickFormat("container", "video", mVideoFormat->currentData().toString().toStdString()); });
         if (self && file == "general")
             self->mRefresh->start();
     });
@@ -796,6 +818,15 @@ void RenderToolkit::refresh()
     if (!mHeight->hasFocus())
         mHeight->setValue(r.height);
     const double scale = value("scale", 100.0);
+void RenderToolkit::pickFormat(const char* setting, const char* path, const std::string& ext)
+{
+    json& o = scene::renderSettings().output;
+    o[setting] = ext;
+    if (const std::string key = pathKey(path), typed = o.value(key, std::string()); !typed.empty())
+        o[key] = renderOutput::withExtension(typed, ext);
+    scene::renderSettingsChanged();
+}
+
     mScale->setValue(scale);
     mSize->setText(QString("%1 %2 %3").arg(int(std::lround(r.width * scale / 100.0))).arg(QChar(0x00D7)).arg(int(std::lround(r.height * scale / 100.0))));
     mSize->setVisible(std::abs(scale - 100.0) > 1e-6);
@@ -812,7 +843,10 @@ void RenderToolkit::refresh()
     const auto srgb = [](float c) { return std::clamp(int(std::lround(255.0f * (c <= 0.0031308f ? 12.92f * c : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f))), 0, 255); };
     mWireColor->setStyleSheet(QString("QToolButton { background: rgb(%1, %2, %3); border: 1px solid %4; border-radius: 3px; }")
                                   .arg(srgb(wire.x)).arg(srgb(wire.y)).arg(srgb(wire.z)).arg(themeColor("dimText").name()));
-    mTransparent->setChecked(value("transparent", false));
+    const bool transparent = value("transparent", false);
+    mTransparent->setChecked(transparent);
+    mPicture->setRowVisible(mAlpha, transparent);
+    mAlpha->setCurrent(value<std::string>("alpha", "straight") == "premultiplied" ? 1 : 0);
 
     mFramesSection->setVisible(shotIndex != 0);
     mRangeBox->setVisible(shotIndex == 1);
@@ -866,8 +900,19 @@ void RenderToolkit::refresh()
     mOutForm->setRowVisible(mWrite, shotIndex != 0);
     mOutForm->setRowVisible(mImages->parentWidget(), images);
     mOutForm->setRowVisible(mVideo->parentWidget(), video);
-    mOutForm->setRowVisible(mCodec, video);
-    mOutForm->setRowVisible(mQuality, video);
+    const std::string imageExt = renderOutput::extension(renderOutput::shotPath("path", kShots[shotIndex]));
+    const std::string videoExt = renderOutput::extension(renderOutput::shotPath("video", kShots[shotIndex]));
+    mImageFormat->setCurrentIndex(mImageFormat->findData(QString::fromStdString(imageExt == "jpeg" ? "jpg" : imageExt == "tiff" ? "tif" : imageExt)));
+    mVideoFormat->setCurrentIndex(mVideoFormat->findData(QString::fromStdString(videoExt)));
+    // ProRes is the only codec a .mov is offered with, and has no quality setting.
+    mOutForm->setRowVisible(mCodec, video && videoExt != "mov");
+    mOutForm->setRowVisible(mQuality, video && videoExt != "mov");
+    QStringList opaque;
+    if (images && (imageExt == "jpg" || imageExt == "jpeg"))
+        opaque << "JPEG";
+    if (video && videoExt != "mov")
+        opaque << QString::fromStdString(videoExt).toUpper();
+    controls::setWarning(mNoAlpha, transparent && !opaque.isEmpty() ? opaque.join(" and ") + " can't store transparency, so the background is black" : QString());
     if (!mImages->hasFocus())
     {
         mImages->setText(QString::fromStdString(value<std::string>(pathKey("path").c_str(), "")));
@@ -902,6 +947,8 @@ void RenderToolkit::refresh()
         {
             files << QFileInfo(QString::fromStdString(videoPath)).fileName();
             full << QString::fromStdString(videoPath);
+    mOutForm->setRowVisible(mImageFormat, images);
+    mOutForm->setRowVisible(mVideoFormat, video);
         }
     }
     mWrites->setText(files.join("\n"));

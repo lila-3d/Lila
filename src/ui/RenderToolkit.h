@@ -91,6 +91,8 @@ private:
                   std::vector<std::string> more);
     void store(const char* key, const nlohmann::json& value);
     /** The output setting holding the current shot's "path" or "video". */
+    /** Picks the extension files get, by setting ("imageFormat" or "container"), and gives it to a path typed for the shot. */
+    void pickFormat(const char* setting, const char* path, const std::string& ext);
     std::string pathKey(const char* key) const;
     QToolButton* row(const std::string& id, const QString& label, QWidget* parent);
 
@@ -125,6 +127,7 @@ private:
     QWidget* mFramesSection = nullptr;
     QWidget* mRangeBox = nullptr;
     QDoubleSpinBox* mStart = nullptr;
+    controls::Segmented* mAlpha = nullptr;
     QDoubleSpinBox* mEnd = nullptr;
     QDoubleSpinBox* mStep = nullptr;
     QWidget* mTurnBox = nullptr;
@@ -162,3 +165,6 @@ private:
     controls::Segmented* mReflections = nullptr;
 };
 } // namespace lila::ui
+    QComboBox* mImageFormat = nullptr;
+    QComboBox* mVideoFormat = nullptr;
+    QWidget* mNoAlpha = nullptr;
