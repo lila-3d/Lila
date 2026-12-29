@@ -70,7 +70,8 @@ lila_module(lila_curve Scene
     Tessellate.h
     Text.cpp
     Text.h)
-target_link_libraries(lila_curve PUBLIC lila_geo)
+find_package(Eigen3 CONFIG REQUIRED)
+target_link_libraries(lila_curve PUBLIC lila_geo PRIVATE Eigen3::Eigen)
 # Clipper2 built here with Z values (vertex ids traced through clips); the vcpkg build targets a newer toolset's STL.
 lila_quiet_module(lila_clipper2 Scene third_party/clipper2/clipper.engine.cpp third_party/clipper2/clipper.offset.cpp
     third_party/clipper2/clipper.rectclip.cpp)

@@ -458,15 +458,7 @@ Splines movedComponents(const Splines& in, const std::vector<std::pair<uint32_t,
             updateHandles(s, edited);
         }
         if (!eps.empty() && s.kind == Kind::Nurbs)
-        {
-            std::vector<D3> all = editPoints(s);
-            for (auto& [i, p] : eps)
-                if (i < all.size())
-                    all[i] = p;
-            Spline refit = interpolate(all, s.degree, s.closed);
-            if (isValid(refit))
-                s = refit;
-        }
+            moveEditPoints(s, eps);
     }
     return out;
 }
