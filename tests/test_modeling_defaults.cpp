@@ -53,7 +53,7 @@ TEST_CASE("polyInsertLoop spreads several loops round fraction under symmetry")
     std::string plane = run("polyPlane", {{"width", 100.0}, {"depth", 100.0}, {"subdivisionsX", 4}, {"subdivisionsZ", 1}})[0];
     run("setSymmetry", {{"args", {plane}}, {"axis", "x"}});
     run("selectComponents", {{"args", {plane}}, {"edges", {0}}});
-    run("polyInsertLoop", {{"count", 2}, {"fraction", 0.3}, {"spacing", 0.5}});
+    run("polyInsertLoop", {{"count", 2}, {"fraction", 0.3}, {"spacing", 0.25}});
     CHECK(faces(plane) == 8);
     CHECK(run("symmetryCheck", {{"args", {plane}}})[plane]["unmatched"].get<int>() == 0);
 }
