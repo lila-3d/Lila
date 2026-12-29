@@ -200,7 +200,7 @@ void MainWindow::buildMenus()
                                  "curve.pipeSupports", "curve.carveChannel", "curve.cableTool",
                                  "curve.cable", "curve.stitch", "curve.strapTool", "curve.strapPresetStrap", "curve.strapPresetRope", "curve.strapPresetTape",
                                  "curve.strapPresetMetalBand", "curve.strapPresetZipTie", "curve.strapPresetBeads", "curve.strapPresetPrayerBeads", "curve.strapBead", "#Edit", "curve.fillet", "curve.offset", "curve.rebuild", "curve.evenSpacing", "curve.fit", "curve.project",
-                                 "curve.attach", "curve.detach", "curve.reverse", "curve.close", "curve.open", "curve.deletePoints", "#Blend and Trim",
+                                 "curve.attach", "curve.detach", "curve.reverse", "curve.close", "curve.open", "curve.deletePoints", "#Animate", "curve.controls", "curve.removeControls", "#Blend and Trim",
                                  "curve.blendTool", "curve.blend", "curve.match", "curve.trimTool", "curve.extend", "curve.split", "curve.fair"});
     addSubmenu("Curves", "Planar");
     menus::addActions("Curves/Planar", {"curve.text", "curve.textMesh", "curve.importSvg", "curve.svgMesh", "curve.bevelPlus", "", "curve.booleanUnion", "curve.booleanSubtract", "curve.booleanIntersect",
