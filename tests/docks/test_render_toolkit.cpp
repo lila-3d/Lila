@@ -17,7 +17,7 @@ using json = nlohmann::json;
 
 namespace
 {
-template <class T> T* labelled(QWidget& panel, const char* text)
+template <class T> T* rowField(QWidget& panel, const char* text)
 {
     for (QFormLayout* f : panel.findChildren<QFormLayout*>())
         for (int i = 0; i < f->rowCount(); ++i)
@@ -42,8 +42,8 @@ TEST_CASE("the render range follows playback, goes custom when typed and back wh
     pb.minTime = scene::anim::secondsOf(10.0);
     pb.maxTime = scene::anim::secondsOf(40.0);
     ui::RenderToolkit panel;
-    auto* range = labelled<ui::controls::Segmented>(panel, "Range");
-    auto* start = labelled<QDoubleSpinBox>(panel, "Frames");
+    auto* range = rowField<ui::controls::Segmented>(panel, "Range");
+    auto* start = rowField<QDoubleSpinBox>(panel, "Frames");
     REQUIRE(range);
     REQUIRE(start);
     CHECK(range->current() == 0);
@@ -64,7 +64,7 @@ TEST_CASE("the render range follows playback, goes custom when typed and back wh
     CHECK(range->current() == 1);
     CHECK(start->value() == 15.0);
 
-    auto* format = labelled<QComboBox>(panel, "Video Format");
+    auto* format = rowField<QComboBox>(panel, "Video Format");
     REQUIRE(format);
     CHECK(format->currentData().toString() == "mp4");
     out["video"] = "C:/x/shot.mp4";
