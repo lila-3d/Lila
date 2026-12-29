@@ -824,12 +824,16 @@ json writeSequence(const Sequence& seq, const std::function<std::pair<Frame, int
     }
     catch (const progress::Cancelled&)
     {
-        if (encoder)
+        if (encoder && render::Renderer::get().deviceLost())
+            encoder->abandon();
+        else if (encoder)
             encoder->finish();
         throw CommandError(std::string(seq.command) + ": cancelled");
     }
     catch (const std::runtime_error& e)
     {
+        if (encoder && render::Renderer::get().deviceLost())
+            encoder->abandon();
         throw CommandError(std::string(seq.command) + ": " + e.what());
     }
     return json{{"frames", seq.count}, {"path", written}, {"video", seq.video}};

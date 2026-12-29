@@ -42,4 +42,6 @@ public:
 
 /** True when this build can encode video at all. */
 LILA_FOUNDATION_API bool available();
+    /** For when the graphics driver has reset: drops the file without calling a hardware encoder, which would crash closing. A software one finishes. */
+    virtual void abandon() = 0;
 } // namespace lila::video
