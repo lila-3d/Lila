@@ -1336,7 +1336,7 @@ bool Graph::setDriven(const PlugRef& dst, const PlugRef& src, double v)
     {
         bool was = mHeld.contains(dst);
         double old = 0.0;
-        const PlugValue& slot = node(dst.node)->mValues[dst.attr];
+        const PlugValue& slot = dst.element >= 0 ? elementRaw(dst) : node(dst.node)->mValues[dst.attr];
         if (dst.component >= 0)
             old = std::get<glm::dvec3>(slot)[dst.component];
         else
@@ -1374,7 +1374,7 @@ void Graph::holdRaw(const PlugRef& dst, const PlugValue& v)
 
 void Graph::writeHeld(const PlugRef& dst, const PlugValue& v)
 {
-    PlugValue& slot = node(dst.node)->mValues[dst.attr];
+    PlugValue& slot = dst.element >= 0 ? elementRaw(dst) : node(dst.node)->mValues[dst.attr];
     if (const glm::dvec3* vec = std::get_if<glm::dvec3>(&v))
         slot = *vec;
     else if (dst.component >= 0)
@@ -1822,7 +1822,8 @@ void Graph::copyElements(NodeId from, NodeId to, int attr, bool shareSources)
     for (const PlugRef& e : elements({from, attr}))
     {
         PlugRef dst{to, attr, -1, e.element};
-        if (auto src = source(e))
+        // A driven number is copied at its value, so a copy of a curve with keyed points keeps its shape.
+        if (auto src = source(e); src && (shareSources || this->attr(e).type != PlugType::Float))
         {
             if (shareSources)
                 connect(*src, dst, true);

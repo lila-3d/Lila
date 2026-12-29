@@ -5,6 +5,7 @@
 #include "curve/AlongNodes.h"
 #include "curve/CurveControls.h"
 #include "curve/NodeHelpers.h"
+#include "curve/PointKeys.h"
 #include "curve/PipeToolsNodes.h"
 #include "curve/StripUvAttrs.h"
 #include "curve/EdgeToCurve.h"
@@ -244,6 +245,8 @@ void CurveShape::compute(const EvalContext& ctx)
 {
     Transform::compute(ctx);
     DataPtr in = as<DataPtr>(kCreate);
+    if (pointkeys::any(*this) && !splinesOf(in).empty())
+        in = makeCurveData(pointkeys::keyed(*this, splinesOf(in)));
     if (hasControls(*this) && !splinesOf(in).empty())
         in = makeCurveData(drivenSplines(*this, splinesOf(in)));
     if (const MeshPtr& surface = as<MeshPtr>(kLiveSurface); surface && surface->numFaces() > 0 && !splinesOf(in).empty())
@@ -912,8 +915,9 @@ void registerProvider()
                 if (free.empty())
                     return;
                 PlugRef plug = curveEditPlug(g, id);
-                Splines s = splinesOf(g.storedValue(plug));
-                g.setValue(plug, makeCurveData(sketchMoved(*g.node(id), s, free)));
+                g.evaluate();
+                const Splines s = pointkeys::keyed(*g.node(id), splinesOf(g.storedValue(plug)));
+                pointkeys::store(g, *g.node(id), sketchMoved(*g.node(id), s, free));
             },
         .editPlug = curveEditPlug,
         .frames = [](Graph& g, NodeId id, const components::Ids& ids) { return componentFrames(shapeSplines(g, id), ids); },
@@ -924,9 +928,12 @@ void registerProvider()
                 for (Spline& sp : s)
                     transform(sp, m);
                 g.setValue(plug, makeCurveData(std::move(s)));
+                pointkeys::transformKeys(g, *g.node(id), m);
             },
         // Edit points are refitted through, so moving them along with the control points would fight it.
         .soft = [](uint32_t id) { return PointRole(id & 3) != PointRole::Edit; },
+        .keyPlugs = pointkeys::plugs,
+        .keyLabel = pointkeys::label,
     });
     conformTargets::add("curve", [](Graph& g, Node& n) -> std::optional<geo::Mesh> {
         g.evaluate();
@@ -995,6 +1002,7 @@ void registerTypes()
                                "curve (pipes, sweeps) gets both sides."));
     t.ownAttrs.push_back(eAttr("symmetrySpace", {"world", "object"}, 0, "Mirror across the world plane through the origin, or the curve's own through its pivot."));
     addControlAttrs(t);
+    pointkeys::addAttrs(t);
     t.create = [] { return std::make_unique<CurveShape>(); };
     types::registerType(std::move(t));
     registerHistoryTypes();

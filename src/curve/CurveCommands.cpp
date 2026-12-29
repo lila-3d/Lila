@@ -8,6 +8,7 @@
 #include "curve/EnvironmentNodes.h"
 #include "curve/Fit.h"
 #include "curve/NodeHelpers.h"
+#include "curve/PointKeys.h"
 #include "curve/Ops.h"
 #include "curve/PipeNode.h"
 #include "curve/TurntableBase.h"
@@ -90,10 +91,7 @@ bool looksLikeSweep(Graph& g, const Node& a, const Node& b)
 /** Replaces a curve's splines, freezing any history feeding it. */
 void setSplines(Graph& g, Node& n, Splines s)
 {
-    PlugRef create{n.id(), CurveShape::kCreate, -1};
-    if (g.source(create))
-        g.disconnect(create);
-    g.setValue(create, makeCurveData(std::move(s)));
+    pointkeys::store(g, n, std::move(s));
 }
 
 /**
