@@ -1022,7 +1022,9 @@ void Writer::writeCurves(size_t i, const SdfPath& at)
     // Anything else (NURBS, or kinds mixed in one node) as NURBS, exact; closed ones unrolled to their periodic knots.
     UsdGeomNurbsCurves nc = UsdGeomNurbsCurves::Define(stage, at);
     VtIntArray order;
-    VtDoubleArray knots, weights;
+    // A VtArray copies everything it holds on each insert, so knots gather in a vector.
+    std::vector<double> knots;
+    VtDoubleArray weights;
     bool rational = false;
     for (const curve::Spline& src : splines)
     {
@@ -1042,7 +1044,7 @@ void Writer::writeCurves(size_t i, const SdfPath& at)
     nc.CreatePointsAttr().Set(points);
     nc.CreateCurveVertexCountsAttr().Set(counts);
     nc.CreateOrderAttr().Set(order);
-    nc.CreateKnotsAttr().Set(knots);
+    nc.CreateKnotsAttr().Set(VtDoubleArray(knots.begin(), knots.end()));
     if (rational)
         nc.CreatePointWeightsAttr().Set(weights);
     VtVec3fArray extent;
