@@ -533,7 +533,7 @@ struct StrandsPush
     glm::vec4 upTint{0.0f, 1.0f, 0.0f, 0.0f}; // xyz object-space up, w the highlight as RGBA8 bits (0 none)
     VkDeviceAddress header = 0;               // StrandHeader: the cloud's points, segments and strands
     uint32_t frame = 0;
-    uint32_t pad = 0;
+    float rootShade = 1.0f;
 };
 static_assert(sizeof(StrandsPush) == 128, "matches StrandsPush in strands.slang");
 
@@ -9773,6 +9773,7 @@ struct Renderer::Impl
             p.upTint = glm::vec4(glm::normalize(glm::vec3(inv * glm::vec4(camUp, 0.0f))), glm::uintBitsToFloat(tint));
             p.header = addressOf(it->second.header);
             p.frame = uint32_t(frameCounter % 4096);
+            p.rootShade = d.rootShade;
             vkCmdPushConstants(cmd, strandsLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
             vkCmdDraw(cmd, 6 * it->second.count, 1, 0, 0);
         }
