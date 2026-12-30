@@ -639,3 +639,35 @@ TEST_CASE("move drag on an object with a driven pivot moves it")
     CHECK(node("A").as<glm::dvec3>(scene::Transform::kTranslate).x > 1.0);
     run("undo");
 }
+
+TEST_CASE("grid snap on the centre handle lands on the grid point under the cursor in a perspective view")
+{
+    run("newScene");
+    ui::tools::setCurrent(ui::Tool::Move);
+    ui::ViewInfo view;
+    view.eye = {60.0, 80.0, 200.0};
+    view.view = glm::lookAtRH(view.eye, glm::dvec3(0.0), glm::dvec3(0, 1, 0));
+    // Reversed-Z: near and far swapped.
+    view.proj = glm::perspectiveRH_ZO(glm::radians(50.0), 1.0, 10000.0, 0.1);
+    view.width = view.height = 800.0;
+    view.gridStep = 10.0;
+
+    for (const glm::dvec3 start : {glm::dvec3(3.3, 0.0, 4.7), glm::dvec3(3.3, 37.0, 4.7)})
+        for (const glm::dvec3 target : {glm::dvec3(30, 0, -20), glm::dvec3(-50, 0, 40), glm::dvec3(-40, 0, -150)})
+        {
+            CAPTURE(start.y);
+            CAPTURE(target.x);
+            const std::string a = run("spaceLocator", json::object()).get<std::string>();
+            run("move", {{"args", {a}}, {"to", {start.x, start.y, start.z}}});
+            run("select", {{"args", {a}}});
+            ui::Manipulator m;
+            m.setView(view);
+            const QPointF from = *view.project(start), to = *view.project(target);
+            REQUIRE(m.press(from, Qt::LeftButton, Qt::NoModifier));
+            ui::tools::setSnap(ui::SnapGrid, true);
+            m.drag(to, Qt::NoModifier);
+            m.release();
+            ui::tools::setSnap(ui::SnapGrid, false);
+            CHECK(near(glm::dvec3(worldOf(a)[3]), target, 1e-6));
+        }
+}

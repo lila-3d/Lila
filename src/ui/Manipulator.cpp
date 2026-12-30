@@ -1040,6 +1040,13 @@ void Manipulator::update(QPointF px, Qt::KeyboardModifiers mods)
                 if (rayPlane(o, dir, d.startPivot, mView.viewDir(d.startPivot), hit))
                     delta = gizmo::constrainToPlane(hit - grab, d.frame[ai]);
             }
+            else if (gridSnap && worldFrame && !mView.ortho && !isPlane(h))
+            {
+                // The free handle lands on the drawn grid. In the view plane, rounding depth too would pull it off the cursor.
+                const glm::dvec3 up = PrefStore::get().value<std::string>("general", "/scene/upAxis", "y") == "z" ? glm::dvec3(0, 0, 1) : glm::dvec3(0, 1, 0);
+                const bool onGrid = rayPlane(o, dir, scene::relocate::displayOrigin(), up, hit) && glm::dot(hit - o, dir) > 0.0;
+                delta = onGrid ? hit - grab : d.moveDelta;
+            }
             else if (rayPlane(o, dir, d.startPivot, isPlane(h) ? d.frame[ai] : mView.viewDir(d.startPivot), hit))
                 delta = hit - grab;
         }
