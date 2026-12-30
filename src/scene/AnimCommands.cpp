@@ -318,6 +318,17 @@ const char* curveTypeFor(const AttrDef& a)
     return "animCurveTU";
 }
 
+/** name with what a node's name can't hold taken out. */
+static std::string curveNodeName(std::string name)
+{
+    std::erase_if(name, [](char c) { return c == '[' || c == ']'; });
+    std::replace(name.begin(), name.end(), ':', '_');
+    std::replace(name.begin(), name.end(), '.', '_');
+    return name;
+}
+
+std::string curveNameFor(Graph& g, const PlugRef& p) { return curveNodeName(g.node(p.node)->name() + "_" + channelName(g, p)); }
+
 std::string channelName(Graph& g, const PlugRef& p)
 {
     const AttrDef& a = g.attr(p);
@@ -722,10 +733,7 @@ NodeId setKey(Graph& g, const PlugRef& plug, double time, double value, std::opt
     {
         if (g.source(keyed) || (keyed.component >= 0 && g.source({keyed.node, keyed.attr, -1})))
             throw std::invalid_argument(g.plugName(plug) + " is driven by a connection");
-        std::string name = layeredName.empty() ? g.node(plug.node)->name() + "_" + channelName(g, plug) : layeredName;
-        std::replace(name.begin(), name.end(), ':', '_');
-        std::erase_if(name, [](char c) { return c == '[' || c == ']'; });
-        std::replace(name.begin(), name.end(), '.', '_');
+        const std::string name = layeredName.empty() ? curveNameFor(g, plug) : curveNodeName(layeredName);
         curve = g.createNode(*types::find(curveTypeFor(a)), name, kNoNode, false)->id();
     }
     else

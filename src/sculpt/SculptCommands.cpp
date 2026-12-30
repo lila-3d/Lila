@@ -878,7 +878,7 @@ void registerCommands()
             }
             const std::shared_ptr<Session> at = level == s->level ? s : atLevel(*s, level, s->stack);
             UndoChunk chunk("Duplicate Sculpt Level");
-            json made = ops::execute("duplicate", {{"args", {n.path()}}, {"name", name}});
+            json made = ops::execute("duplicate", {{"args", {n.path()}}, {"name", name}, {"connections", "none"}});
             const std::string path = made.is_array() && !made.empty() ? made[0].get<std::string>() : std::string();
             Node* copy = g.find(path);
             if (!copy)

@@ -36,10 +36,17 @@ std::vector<Fixup>& fixups()
     return f;
 }
 
-/** Where copyTree records the nodes it copies while an operation spanning several calls collects them; null otherwise. */
-std::unordered_map<NodeId, NodeId>*& recording()
+/** What one repetition of a duplicate copied, source to copy. */
+struct Copied
 {
-    static std::unordered_map<NodeId, NodeId>* r = nullptr;
+    CopyMap nodes;
+    CopyMap history;
+};
+
+/** Where copyTree records what it copies while an operation spanning several calls collects it; null otherwise. */
+Copied*& recording()
+{
+    static Copied* r = nullptr;
     return r;
 }
 
@@ -112,7 +119,17 @@ struct Request
     std::string space = "world";
     bool group = false;
     std::string name;
+    Connections connections = Connections::Copy;
+    Links links = Links::Copies;
 };
+
+/** Connects one repetition's copies, then lets each node type finish its own. */
+void finishCopies(Graph& g, Copied& copied, const CopyMap& history, Connections connections, Links links)
+{
+    copied.history.insert(history.begin(), history.end());
+    connectCopies(g, copied.nodes, copied.history, connections, links);
+    runFixups(g, copied.nodes);
+}
 
 /** The copies of every root, in order, with the pairs Duplicate with Transform repeats. */
 std::vector<NodeId> duplicateRoots(Graph& g, const std::vector<NodeId>& roots, const Request& r)
@@ -121,7 +138,8 @@ std::vector<NodeId> duplicateRoots(Graph& g, const std::vector<NodeId>& roots, c
 
     g.evaluate();
     // One map per repetition: history shared by several roots is copied once per copy, not shared by every copy.
-    std::vector<std::unordered_map<NodeId, NodeId>> copies(size_t(r.count)), copied(size_t(r.count));
+    std::vector<CopyMap> copies(size_t(r.count));
+    std::vector<Copied> copied(size_t(r.count));
     const RecordingScope scope;
     std::vector<NodeId> made;
     std::vector<Pair> recorded;
@@ -143,10 +161,10 @@ std::vector<NodeId> duplicateRoots(Graph& g, const std::vector<NodeId>& roots, c
             prev = last;
             last = c;
         }
-        recorded.push_back({prev, last, r.mode});
+        recorded.push_back({prev, last, r.mode, r.connections, r.links});
     }
-    for (const auto& c : copied)
-        runFixups(g, c);
+    for (size_t i = 0; i < copied.size(); ++i)
+        finishCopies(g, copied[i], copies[i], r.connections, r.links);
     if (r.group)
     {
         NodeId parent = g.parent(roots.front());
@@ -232,7 +250,7 @@ void addFixup(Fixup fixup) { fixups().push_back(std::move(fixup)); }
 
 NodeId copyTree(Graph& g, NodeId src, NodeId parent, Mode mode, std::string_view name, std::unordered_map<NodeId, NodeId>& copies)
 {
-    std::unordered_map<NodeId, NodeId> own;
+    Copied own;
     const bool alone = !recording();
     std::optional<RecordingScope> scope;
     if (alone)
@@ -244,7 +262,8 @@ NodeId copyTree(Graph& g, NodeId src, NodeId parent, Mode mode, std::string_view
         Node* n = g.node(s);
         const bool named = top && !name.empty();
         Node* c = g.createNode(n->type(), named ? std::string(name) : top ? copyName(*n) : ownName(*n), p, named);
-        recording()->emplace(s, c->id());
+        recording()->nodes.emplace(s, c->id());
+        copyDrivenValues(g, s, c->id());
         copyValues(g, *n, *c);
         if (Node* layer = displayLayers::layerOf(g, s))
             displayLayers::addMembers(g, layer->id(), {c->id()});
@@ -257,8 +276,9 @@ NodeId copyTree(Graph& g, NodeId src, NodeId parent, Mode mode, std::string_view
             else if (instancing::instanceParent(g, s) != kNoNode)
             {
                 // A copy of an instance is a mesh of its own, not one more instance.
-                std::unordered_map<NodeId, NodeId> own;
-                instancing::copyHistory(g, instancing::root(g, s), c->id(), own);
+                CopyMap history;
+                instancing::copyHistory(g, instancing::root(g, s), c->id(), history);
+                recording()->history.insert(history.begin(), history.end());
             }
             else
                 instancing::copyHistory(g, s, c->id(), copies);
@@ -275,7 +295,7 @@ NodeId copyTree(Graph& g, NodeId src, NodeId parent, Mode mode, std::string_view
     if (alone)
     {
         scope.reset();
-        runFixups(g, own);
+        runFixups(g, own.nodes);
     }
     return made;
 }
@@ -325,6 +345,13 @@ void registerCommands()
                    "With reference it shares only the base mesh and has its own modifier stack (same shape, a different bevel). "
                    "Component edits on a shared mesh reach every copy.",
                    {"copy", "instance", "reference"}},
+                  {"connections", "", T::String, "copy", "What happens to keys and other connections. With copy the copy gets keys of its own, "
+                   "and a constraint, expression or driven key leaves its current value. With share it is driven by the same keys, constraints "
+                   "and expressions as its source. With none it keeps the current values and nothing drives it.",
+                   {"copy", "share", "none"}},
+                  {"links", "", T::String, "copies", "Where a link between two objects duplicated together goes, such as a sweep and its path curve. "
+                   "With copies the copied sweep follows the copied curve. With originals it follows the curve its source follows.",
+                   {"copies", "originals"}},
                   {"group", "g", T::Bool, false, "Put the copies under a new group."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -343,6 +370,8 @@ void registerCommands()
             if (r.space != "world" && r.space != "object")
                 throw CommandError("duplicate: space is world or object");
             r.group = a.get<bool>("group", false);
+            r.connections = parseConnections(a.get<std::string>("connections", "copy"));
+            r.links = parseLinks(a.get<std::string>("links", "copies"));
             if (a.has("name") && roots.size() == 1)
                 r.name = a.get<std::string>("name");
             std::vector<NodeId> made = duplicateRoots(g, roots, r);
@@ -356,7 +385,7 @@ void registerCommands()
     });
 
     ops::options::Override o;
-    o.order = {"mode", "group"};
+    o.order = {"mode", "connections", "links", "group"};
     o.hidden = {"count", "translate", "rotate", "scale", "pivot", "pivotPoint", "space"};
     o.adjust = {"translate", "rotate", "scale", "pivotPoint"};
     ops::options::setOverride("duplicate", std::move(o));
@@ -375,30 +404,39 @@ void registerCommands()
                 throw CommandError("duplicateWithTransform: nothing to repeat. Duplicate an object first");
             const int count = std::clamp(a.get<int>("count", 1), 1, 10000);
             g.evaluate();
-            std::unordered_map<NodeId, NodeId> copies;
-            std::vector<std::unordered_map<NodeId, NodeId>> copied(static_cast<size_t>(count));
             const RecordingScope scope;
-            std::vector<NodeId> made;
-            std::vector<Pair> recorded;
-            for (const Pair& p : from)
+            struct Run
             {
-                const glm::dmat4 step = repeat::delta(worldOf(g, p.source), worldOf(g, p.copy));
-                const glm::dvec3 turn = rotateOf(g, p.copy) - rotateOf(g, p.source);
-                NodeId prev = p.source, last = p.copy;
-                for (int i = 0; i < count; ++i)
+                glm::dmat4 step;
+                glm::dvec3 turn;
+                std::vector<NodeId> made;
+            };
+            std::vector<Run> runs;
+            for (const Pair& p : from)
+                runs.push_back({repeat::delta(worldOf(g, p.source), worldOf(g, p.copy)), rotateOf(g, p.copy) - rotateOf(g, p.source), {}});
+            std::vector<Pair> recorded = from;
+            // Each repetition copies the one before, so it is finished before the next starts.
+            for (int i = 0; i < count; ++i)
+            {
+                CopyMap copies;
+                Copied copied;
+                for (size_t k = 0; k < recorded.size(); ++k)
                 {
-                    recording() = &copied[size_t(i)];
-                    NodeId c = copyTree(g, last, g.parent(last), p.mode, "", copies);
+                    Pair& p = recorded[k];
+                    const NodeId last = p.copy;
+                    recording() = &copied;
+                    const NodeId c = copyTree(g, last, g.parent(last), p.mode, "", copies);
                     recording() = nullptr;
-                    repeat::setWorldMatrix(g, c, step * worldOf(g, last), rotateOf(g, last) + turn);
-                    made.push_back(c);
-                    prev = last;
-                    last = c;
+                    repeat::setWorldMatrix(g, c, runs[k].step * worldOf(g, last), rotateOf(g, last) + runs[k].turn);
+                    runs[k].made.push_back(c);
+                    p.source = last;
+                    p.copy = c;
                 }
-                recorded.push_back({prev, last, p.mode});
+                finishCopies(g, copied, copies, from.front().connections, from.front().links);
             }
-            for (const std::unordered_map<NodeId, NodeId>& each : copied)
-                runFixups(g, each);
+            std::vector<NodeId> made;
+            for (const Run& run : runs)
+                made.insert(made.end(), run.made.begin(), run.made.end());
             setLastPairs(std::move(recorded));
             g.select(made);
             return pathsOf(g, made);

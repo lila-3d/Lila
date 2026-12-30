@@ -334,7 +334,7 @@ NodeId copyOfMaster(Graph& g, const Asset& a, const std::string& mode)
     json made;
     const std::string masterPath = g.node(master)->path();
     if (mode == "copy")
-        made = ops::execute("duplicate", {{"args", {masterPath}}});
+        made = ops::execute("duplicate", {{"args", {masterPath}}, {"connections", "none"}});
     else if (mode == "instance")
         made = ops::execute("instance", {{"args", {masterPath}}});
     else

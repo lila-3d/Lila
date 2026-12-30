@@ -1025,12 +1025,14 @@ json duplicate(Call& c)
     std::string name = c.get<std::string>("name");
     if (c.on("instanceLeaf"))
         throw Unsupported("cmds.duplicate: flag 'instanceLeaf'");
+    const char* connections = c.on("upstreamNodes") ? "copy" : c.on("inputConnections") ? "share" : "none";
+    const char* links = c.on("upstreamNodes") ? "copies" : "originals";
     for (const Obj& given : objects(c.names()))
     {
         const Obj o = given.shape ? *parentOf(given) : given;
         if (o.builtin >= 0)
             throw CommandError(std::format("{} is a default node and can't be duplicated", nameOf(o)));
-        const json r = ops::execute("duplicate", {{"args", {g.path(o.id)}}});
+        const json r = ops::execute("duplicate", {{"args", {g.path(o.id)}}, {"connections", connections}, {"links", links}});
         const std::string path = r.is_array() ? r[0].get<std::string>() : r.get<std::string>();
         const NodeId id = g.find(path)->id();
         std::vector<NodeId> all{id};
@@ -1450,9 +1452,8 @@ void registerNodeCommands()
                       flag("inputConnections", "ic"), flag("upstreamNodes", "un"), flag("smartTransform", "st"), flag("fullPath", "f"),
                       flag("instanceLeaf", "ilf")},
                      [](Call& c) -> json {
-                         for (const char* f : {"upstreamNodes", "smartTransform"})
-                             if (c.on(f))
-                                 throw Unsupported(std::format("cmds.duplicate: flag '{}'", f));
+                         if (c.on("smartTransform"))
+                             throw Unsupported("cmds.duplicate: flag 'smartTransform'");
                          return duplicate(c);
                      }});
     registerCommand({"select",

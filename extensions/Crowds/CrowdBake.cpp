@@ -194,7 +194,7 @@ std::vector<Baked> bake(Graph& g, NodeId crowd, const Args& a, const char* cmd, 
         const NodeId src = nodeNamed(g, v->characters[size_t(ch)]);
         if (!src)
             throw CommandError(std::string(cmd) + ": character '" + v->characters[size_t(ch)] + "' is not in the scene");
-        const json made = ops::execute("duplicate", {{"args", {g.path(src)}}, {"name", base + "_agent" + std::to_string(i)}});
+        const json made = ops::execute("duplicate", {{"args", {g.path(src)}}, {"name", base + "_agent" + std::to_string(i)}, {"connections", "none"}});
         const std::string name = made.is_array() && !made.empty() ? made[0].get<std::string>() : made.get<std::string>();
         const NodeId root = nodeNamed(g, name);
         if (!root)

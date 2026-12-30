@@ -234,7 +234,7 @@ json realizeAll(Graph& g, const Result& r, const std::vector<ItemSource>& items,
     for (size_t k = 0; k < r.placed.size(); ++k)
     {
         const ItemSource& it = items[size_t(r.placed[k].item)];
-        const json made = ops::execute(mode == "copy" ? "duplicate" : "instance", {{"args", {g.node(it.root)->path()}}});
+        const json made = ops::execute("duplicate", {{"args", {g.node(it.root)->path()}}, {"mode", mode == "copy" ? "copy" : "instance"}, {"connections", "none"}});
         Node* n = g.find(made.is_array() ? made[0].get<std::string>() : made.get<std::string>());
         if (!n)
             continue;

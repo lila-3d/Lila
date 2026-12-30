@@ -382,6 +382,11 @@ TEST_CASE("point keys: saved, loaded and duplicated")
     k.lift(1);
     const std::string copy = doCmd("duplicate", {{"args", {k.name}}})[0];
     CHECK(curve::shapeSplines(k.g(), k.g().find(copy)->id()).front().points[1].y == doctest::Approx(10.0));
+    const auto copied = [&] { return curve::shapeSplines(k.g(), k.g().find(copy)->id()).front().points[1].y; };
+    k.at(0.0);
+    CHECK(copied() == doctest::Approx(0.0));
+    k.at(1.0);
+    CHECK(copied() == doctest::Approx(10.0));
 
     const std::string path = (std::filesystem::temp_directory_path() / "lila_point_keys.lila").string();
     doCmd("saveScene", {{"args", {path}}});

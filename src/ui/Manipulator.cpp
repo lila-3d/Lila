@@ -11,6 +11,7 @@
 #include "scene/CenterInMesh.h"
 #include "scene/ComponentPick.h"
 #include "scene/Components.h"
+#include "scene/Duplicate.h"
 #include "scene/Graph.h"
 #include "scene/Instancing.h"
 #include "scene/MeshNodes.h"
@@ -1633,10 +1634,12 @@ void Manipulator::commit()
             if (d.gimbal)
             {
                 ops::execute("rotate", {{"args", names}, {"by", tidyVecJson(channelDegrees(handleAxis(d.handle), d.angle))}, {"space", "gimbal"}}, CallSource::UI);
-                return;
             }
-            glm::dvec3 euler = scene::matrixToEuler(glm::mat3_cast(d.rotation), scene::RotateOrder::XYZ);
-            ops::execute("rotate", {{"args", names}, {"by", tidyVecJson(euler)}}, CallSource::UI);
+            else
+            {
+                glm::dvec3 euler = scene::matrixToEuler(glm::mat3_cast(d.rotation), scene::RotateOrder::XYZ);
+                ops::execute("rotate", {{"args", names}, {"by", tidyVecJson(euler)}}, CallSource::UI);
+            }
         }
         else
         {
@@ -1644,6 +1647,11 @@ void Manipulator::commit()
                 return;
             ops::execute("scale", {{"args", names}, {"by", tidyVecJson(d.scale)}}, CallSource::UI);
         }
+        // Auto Key has keyed the drag already.
+        if (d.clone && !scene::anim::autoKey())
+            for (const scene::duplicate::Pair& p : scene::duplicate::lastPairs())
+                if (p.connections == scene::duplicate::Connections::Copy)
+                    scene::duplicate::shiftKeysToPlacement(Graph::current(), p.source, p.copy);
     }
     catch (const CommandError& e)
     {

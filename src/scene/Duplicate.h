@@ -2,6 +2,7 @@
 
 #include "core/Export.h"
 
+#include "scene/DuplicateLinks.h"
 #include "scene/Plug.h"
 
 #include <functional>
@@ -58,6 +59,8 @@ struct Pair
     NodeId source = kNoNode;
     NodeId copy = kNoNode;
     Mode mode = Mode::Copy;
+    Connections connections = Connections::Copy;
+    Links links = Links::Copies;
 };
 
 /** The pairs the last duplicate made, one per top-level object; dropped as soon as either node of any pair is deleted. */

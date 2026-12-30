@@ -159,6 +159,8 @@ inline constexpr double kTimeEps = 1e-6;
 LILA_SCENE_API const char* curveTypeFor(const AttrDef& a);
 /** "translateX" for a component plug, else the attribute name. */
 LILA_SCENE_API std::string channelName(Graph& g, const PlugRef& p);
+/** The node name for a curve keying the plug: "Box_translateX", "Path_pointKeys4_x". */
+std::string curveNameFor(Graph& g, const PlugRef& p);
 
 // Rotation curves (animCurveRQ). curveFor and animatedPlugs report one for each component of the rotate it drives.
 

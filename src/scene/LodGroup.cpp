@@ -124,7 +124,7 @@ void generateLevels(Graph& g, NodeId group, int count, double ratio)
             log::warn("lodGroup: Unreal takes at most {} LODs. Stopped generating at LOD{}", kMaxLevels, index - 1);
             break;
         }
-        json made = ops::execute("duplicate", {{"args", {g.path(lv[0])}}});
+        json made = ops::execute("duplicate", {{"args", {g.path(lv[0])}}, {"connections", "none"}});
         if (!made.is_array() || made.empty())
             throw CommandError("lodGroup: could not duplicate LOD0");
         Node* copy = g.find(made[0].get<std::string>());

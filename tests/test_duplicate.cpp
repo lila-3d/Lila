@@ -10,6 +10,7 @@
 #include "scene/Duplicate.h"
 #include "scene/Graph.h"
 #include "scene/LastOp.h"
+#include "scene/MeshNodes.h"
 #include "scene/Repeat.h"
 #include "scene/Transform.h"
 #include "ui/Manipulator.h"
@@ -162,7 +163,103 @@ TEST_CASE("duplicate is adjustable: count and step re-run live")
     std::vector<std::string> fields;
     for (const ops::options::Field& f : ops::options::fields("duplicate"))
         fields.push_back(f.flag);
-    CHECK(fields == std::vector<std::string>{"mode", "group"});
+    CHECK(fields == std::vector<std::string>{"mode", "connections", "links", "group"});
+}
+
+namespace
+{
+double xAt(const std::string& node, double time)
+{
+    run("currentTime", {{"args", {time}}});
+    scene::Graph::current().evaluate();
+    return get(node + ".tx");
+}
+
+/** A cube keyed from x 0 at 0 s to x 50 at 1 s, with the time at 0. */
+std::string keyedCube()
+{
+    run("newScene");
+    const std::string c = made(run("polyCube", {{"name", "Crate"}}));
+    run("setKeyframe", {{"args", {c + ".tx"}}, {"time", 0.0}, {"value", 0.0}});
+    run("setKeyframe", {{"args", {c + ".tx"}}, {"time", 1.0}, {"value", 50.0}});
+    run("currentTime", {{"args", {0.0}}});
+    return c;
+}
+} // namespace
+
+TEST_CASE("duplicate copies keys, shares them or leaves the values")
+{
+    const std::string c = keyedCube();
+    const std::string own = made(run("duplicate", {{"args", {c}}}));
+    const std::string shared = made(run("duplicate", {{"args", {c}}, {"connections", "share"}}));
+    CHECK(xAt(c, 1.0) == doctest::Approx(50));
+    const std::string still = made(run("duplicate", {{"args", {c}}, {"connections", "none"}}));
+    run("setKeyframe", {{"args", {c + ".tx"}}, {"time", 1.0}, {"value", 80.0}});
+    CHECK(xAt(own, 1.0) == doctest::Approx(50));
+    CHECK(xAt(shared, 1.0) == doctest::Approx(80));
+    CHECK(xAt(still, 0.0) == doctest::Approx(50));
+    CHECK_THROWS_AS(run("duplicate", {{"args", {c}}, {"connections", "all"}}), CommandError);
+}
+
+TEST_CASE("a keyed copy placed by a step or repeated moves with its keys shifted")
+{
+    const std::string c = keyedCube();
+    const json made2 = run("duplicate", {{"args", {c}}, {"count", 2}, {"translate", {100, 0, 0}}});
+    const std::string last = made2[1];
+    const std::string next = made(run("duplicateWithTransform"));
+    CHECK(xAt(last, 0.0) == doctest::Approx(200));
+    CHECK(xAt(last, 1.0) == doctest::Approx(250));
+    CHECK(xAt(next, 0.0) == doctest::Approx(300));
+    CHECK(xAt(next, 1.0) == doctest::Approx(350));
+    CHECK(xAt(c, 1.0) == doctest::Approx(50));
+    run("undo");
+    run("undo");
+    CHECK(count("animCurve") == 1);
+}
+
+TEST_CASE("a copy under an anim layer keeps the layered result")
+{
+    const std::string c = keyedCube();
+    run("createAnimLayer", {{"args", {c + ".translate"}}, {"name", "Add"}});
+    run("setKeyframe", {{"args", {c + ".tx"}}, {"time", 1.0}, {"value", 70.0}});
+    const double end = xAt(c, 1.0);
+    run("currentTime", {{"args", {0.0}}});
+    const double start = xAt(c, 0.0);
+    const std::string copy = made(run("duplicate", {{"args", {c}}, {"translate", {10, 0, 0}}}));
+    CHECK(xAt(copy, 0.0) == doctest::Approx(start + 10));
+    CHECK(xAt(copy, 1.0) == doctest::Approx(end + 10));
+}
+
+TEST_CASE("a modifier's keys are copied, and a handle duplicated with its mesh drives the copy")
+{
+    run("newScene");
+    const std::string c = made(run("polyCube", {{"name", "Crate"}}));
+    run("select", {{"args", {c}}});
+    run("nonlinear", {{"type", "sine"}});
+    scene::Graph& gr = g();
+    auto handleOf = [&](const std::string& mesh) {
+        scene::NodeId at = gr.source({idOf(mesh), scene::MeshNode::kInMesh, -1})->node;
+        for (const auto& [dst, src] : gr.incoming(at))
+            if (gr.node(src.node)->type().dag)
+                return gr.node(src.node)->name();
+        return std::string();
+    };
+    const std::string mod = gr.node(gr.source({idOf(c), scene::MeshNode::kInMesh, -1})->node)->name();
+    run("setKeyframe", {{"args", {mod + ".amplitude"}}, {"time", 0.0}, {"value", 0.0}});
+    run("setKeyframe", {{"args", {mod + ".amplitude"}}, {"time", 1.0}, {"value", 2.0}});
+    const std::string handle = handleOf(c);
+    REQUIRE_FALSE(handle.empty());
+
+    const json both = run("duplicate", {{"args", {c, handle}}});
+    CHECK(handleOf(both[0]) == both[1].get<std::string>());
+    CHECK(count("animCurve") == 2);
+    const std::string copied = gr.node(gr.source({idOf(both[0]), scene::MeshNode::kInMesh, -1})->node)->name();
+    run("currentTime", {{"args", {1.0}}});
+    gr.evaluate();
+    CHECK(get(copied + ".amplitude") == doctest::Approx(2));
+
+    const json apart = run("duplicate", {{"args", {c, handle}}, {"links", "originals"}});
+    CHECK(handleOf(apart[0]) == handle);
 }
 
 TEST_CASE("duplicateWithTransform repeats the last pair's live delta")
@@ -302,6 +399,19 @@ TEST_CASE("a clone drag on the manipulator moves copies and leaves the originals
     // The clone and its move are one step.
     run("undo");
     CHECK(count("mesh") == 1);
+
+    // A keyed object's clone stays where it was dragged at every time.
+    run("setKeyframe", {{"args", {c + ".tx"}}, {"time", 0.0}, {"value", 0.0}});
+    run("setKeyframe", {{"args", {c + ".tx"}}, {"time", 1.0}, {"value", 50.0}});
+    run("currentTime", {{"args", {0.0}}});
+    run("select", {{"args", {c}}});
+    REQUIRE(m.press({50, 50}, Qt::LeftButton, Qt::ShiftModifier));
+    m.drag({80, 50}, Qt::ShiftModifier);
+    m.release();
+    const std::string clone = run("ls", {{"selection", true}})[0];
+    CHECK(xAt(clone, 1.0) == doctest::Approx(80).epsilon(1e-6));
+    CHECK(xAt(clone, 0.0) == doctest::Approx(30).epsilon(1e-6));
+    run("undo");
 
     // A clone drag that goes nowhere leaves nothing behind.
     ui::tools::setCloneDrag(true);

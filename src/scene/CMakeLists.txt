@@ -36,6 +36,7 @@ lila_module(lila_scene Scene
     Fields.cpp Fields.h
     Drivers.cpp
     Duplicate.cpp
+    DuplicateLinks.cpp
     DisplayLayers.cpp
     ObjectDisplay.cpp ObjectDisplay.h
     ObjectNotes.cpp ObjectNotes.h
