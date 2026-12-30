@@ -888,37 +888,31 @@ MoveConstraint moveConstraint(std::string_view name)
 
 namespace
 {
-/** Where a point ends up when it can only follow one of its edges; see moveSelectedComponentsAlong. */
-glm::dvec3 alongEdge(const geo::Mesh& m, const std::vector<glm::dvec3>& rest, const std::vector<char>& selected, Index p, const glm::dmat3& linear,
-                     const glm::dvec3& by)
+/** The edge a held point follows: its far end, and how closely the edge runs along the move (a cosine). */
+struct HeldEdge
 {
-    const double distance = glm::length(by);
-    if (distance < 1e-12)
-        return rest[p];
+    Index to = geo::kInvalid;
+    double along = 1e-6;
+    double length = 0.0;
+};
+
+HeldEdge heldEdge(const geo::Mesh& m, const std::vector<glm::dvec3>& rest, const std::vector<char>& selected, Index p, const glm::dmat3& linear,
+                  const glm::dvec3& dir)
+{
     // Edges between moving points shuffle them along their own loop, so they only count where there are no others.
     bool leaves = false;
     m.forEachPointEdge(p, [&](Index e) { leaves = leaves || !selected[m.edgeOtherPoint(e, p)]; });
-    Index to = geo::kInvalid;
-    double most = 1e-6, length = 0.0;
+    HeldEdge best;
     m.forEachPointEdge(p, [&](Index e) {
         const Index o = m.edgeOtherPoint(e, p);
         if (leaves && selected[p] && selected[o])
             return;
         const glm::dvec3 edge = linear * (rest[o] - rest[p]);
         const double len = glm::length(edge);
-        if (const double c = len > 1e-12 ? glm::dot(edge, by) / (len * distance) : 0.0; c > most)
-        {
-            most = c;
-            to = o;
-            length = len;
-        }
+        if (const double c = len > 1e-12 ? glm::dot(edge, dir) / len : 0.0; c > best.along)
+            best = {o, c, len};
     });
-    if (to == geo::kInvalid)
-        return rest[p];
-    // Level along the offset, except on edges nearly across it, which would run off for a small offset.
-    constexpr double kLevelCos2 = 0.0625;
-    const double travel = distance * most / std::max(most * most, kLevelCos2);
-    return glm::mix(rest[p], rest[to], std::min(1.0, travel / length));
+    return best;
 }
 } // namespace
 
@@ -947,7 +941,18 @@ void moveSelectedComponentsAlong(const char* label, const glm::dvec3& by, MoveCo
         auto selected = std::make_shared<std::vector<char>>(m.pointCapacity(), 0);
         for (Index p : components::convert(m, kind, ids, ComponentMode::Vertex))
             (*selected)[p] = 1;
-        return [&m, rest, selected, linear, by](Index p, const glm::dvec3&) { return alongEdge(m, *rest, *selected, p, linear, by); };
+        const double distance = glm::length(by);
+        const glm::dvec3 dir = distance > 1e-12 ? by / distance : glm::dvec3(0.0);
+        // The best aligned point keeps up with the handle; the rest move less the more their edges turn from the move.
+        constexpr double kLeastAlong = 0.25;
+        double most = kLeastAlong;
+        for (Index p = 0; p < m.pointCapacity(); ++p)
+            if ((*selected)[p])
+                most = std::max(most, heldEdge(m, *rest, *selected, p, linear, dir).along);
+        return [&m, rest, selected, linear, dir, scale = distance / (most * most)](Index p, const glm::dvec3& at) {
+            const HeldEdge edge = heldEdge(m, *rest, *selected, p, linear, dir);
+            return edge.to == geo::kInvalid ? at : glm::mix(at, (*rest)[edge.to], std::min(1.0, scale * edge.along / edge.length));
+        };
     });
 }
 

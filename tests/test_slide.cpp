@@ -95,6 +95,25 @@ TEST_CASE("moves held to edges or the surface keep a flat mesh's outline")
     CHECK_THROWS_AS(run("moveComponents", {{"normal", 1.0}, {"along", "edge"}}), CommandError);
 }
 
+TEST_CASE("an edge-held loop on a flat disc shifts as a smooth ring")
+{
+    run("newScene");
+    const std::string disc = run("polyDisc", {{"radius", 50}, {"subdivisionsAxis", 24}, {"subdivisionsRings", 4}})[0];
+    const geo::Mesh start = meshOf(disc);
+    std::vector<Index> loop;
+    for (Index p = 0; p < start.pointCapacity(); ++p)
+        if (start.pointValid(p) && std::abs(glm::length(start.position(p)) - 25.0) < 1e-3)
+            loop.push_back(p);
+    REQUIRE(loop.size() == 24);
+    run("selectComponents", {{"args", {disc}}, {"vertices", loop}});
+    run("moveComponents", {{"by", {0, 0, 5}}, {"along", "edge"}});
+    for (Index p : loop)
+    {
+        const glm::dvec3 was = start.position(p), is = meshOf(disc).position(p);
+        CHECK(glm::length(is) - glm::length(was) == doctest::Approx(5.0 * was.z / 25.0).epsilon(0.02));
+    }
+}
+
 TEST_CASE("an edge-held loop on a cone stays level")
 {
     run("newScene");
@@ -111,7 +130,7 @@ TEST_CASE("an edge-held loop on a cone stays level")
         }
     REQUIRE(loop.size() == 8);
     run("selectComponents", {{"args", {cone}}, {"vertices", top}});
-    run("scaleComponents", {{"by", {0.5, 1.0, 1.0}}});
+    run("scaleComponents", {{"by", {0.5, 1.0, 0.5}}});
     run("selectComponents", {{"args", {cone}}, {"vertices", loop}});
     run("moveComponents", {{"by", {0, 20, 0}}, {"along", "edge"}});
     for (Index p : loop)

@@ -208,8 +208,8 @@ using MoveSurfaces = std::vector<std::shared_ptr<const geo::MeshBvh>>;
 /**
  * Moves the selected components' points by a world offset held to the constraint, with symmetry and soft selection, as one
  * undo step. On edges each point follows its edge most along the offset, up to that edge's end, choosing edges that leave the
- * selection first, and covers the offset's distance along the offset's own direction, so a loop stays level. Points without
- * faces (curves) move freely.
+ * selection first. The point whose edge runs closest to the offset covers its whole distance; the others move less the more
+ * their edges turn from it. Points without faces (curves) move freely.
  */
 LILA_SCENE_API void moveSelectedComponentsAlong(const char* label, const glm::dvec3& by, MoveConstraint along, MoveSurfaces* surfaces = nullptr);
 /** Closest points on the evaluated surfaces of the given meshes, each BVH built once; returns the point unchanged when none has faces. */
