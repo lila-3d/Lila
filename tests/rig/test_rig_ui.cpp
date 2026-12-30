@@ -153,6 +153,7 @@ TEST_CASE("a joint placed in an isolated view joins what it shows")
 
     REQUIRE(lila::ui::actions::run("rig.jointTool"));
     mouse(lila::ui::viewportTools::active(), QEvent::MouseButtonPress, {150, 150}, view);
+    mouse(lila::ui::viewportTools::active(), QEvent::MouseButtonRelease, {150, 150}, view);
     REQUIRE(Graph::current().selection().size() == 1);
     const NodeId placed = Graph::current().selection().front();
     CHECK(lila::scene::rig::isJoint(*Graph::current().node(placed)));
@@ -161,11 +162,115 @@ TEST_CASE("a joint placed in an isolated view joins what it shows")
 
     set.clear();
     mouse(lila::ui::viewportTools::active(), QEvent::MouseButtonPress, {250, 150}, view);
+    mouse(lila::ui::viewportTools::active(), QEvent::MouseButtonRelease, {250, 150}, view);
     CHECK_FALSE(set.active());
 
     lila::ui::viewportTools::set(nullptr);
     iso::setActiveProvider(nullptr);
     iso::setActiveEditor(nullptr);
+}
+
+TEST_CASE("the joint tool drags joints into place, aims each at the next and takes back the last one")
+{
+    run("newScene");
+    run("select", {{"args", json::array()}});
+    lila::ui::ViewInfo view = frontView();
+    REQUIRE(lila::ui::actions::run("rig.jointTool"));
+    lila::ui::ViewportTool* tool = lila::ui::viewportTools::active();
+    Graph& g = Graph::current();
+    const auto send = [&](QEvent::Type type, const glm::dvec3& at, Qt::MouseButton button) {
+        const QPointF px = *view.project(at);
+        QMouseEvent e(type, px, px, button, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::MouseButtons(button), Qt::NoModifier);
+        type == QEvent::MouseButtonPress ? tool->mousePress(&e, view) : type == QEvent::MouseMove ? tool->mouseMove(&e, view) : tool->mouseRelease(&e, view);
+    };
+    const auto drag = [&](const glm::dvec3& from, const glm::dvec3& to, Qt::MouseButton button = Qt::LeftButton) {
+        send(QEvent::MouseButtonPress, from, button);
+        send(QEvent::MouseMove, to, button);
+        send(QEvent::MouseButtonRelease, to, button);
+    };
+    const auto last = [&] { return g.selection().back(); };
+    const auto world = [&](NodeId id) {
+        g.evaluate();
+        return g.node(id)->as<glm::dmat4>(Transform::kWorldMatrix);
+    };
+    const auto near = [](const glm::dvec3& a, const glm::dvec3& b) { return glm::length(a - b) < 1e-4; };
+
+    drag({0, 0, 0}, {0, 5, 0});
+    const NodeId a = last();
+    CHECK(near(world(a)[3], {0, 5, 0}));
+    drag({10, 30, 0}, {-10, 40, 0});
+    const NodeId b = last();
+    CHECK(near(world(b)[3], {-10, 40, 0}));
+    CHECK(near(world(a)[0], glm::normalize(glm::dvec3(-10, 35, 0))));
+    CHECK(g.parent(b) == a);
+
+    // A middle drag moves the joint by the cursor's travel and aims the bone again, as one undo step.
+    drag({50, 50, 0}, {70, 55, 0}, Qt::MiddleButton);
+    CHECK(near(world(b)[3], {10, 45, 0}));
+    CHECK(near(world(a)[0], glm::normalize(glm::dvec3(10, 40, 0))));
+    run("undo");
+    CHECK(near(world(b)[3], {-10, 40, 0}));
+    CHECK(near(world(a)[0], glm::normalize(glm::dvec3(-10, 35, 0))));
+
+    // Esc mid-drag puts things back and keeps the tool.
+    QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    send(QEvent::MouseButtonPress, {50, 50, 0}, Qt::MiddleButton);
+    send(QEvent::MouseMove, {70, 55, 0}, Qt::MiddleButton);
+    CHECK(near(world(b)[3], {10, 45, 0}));
+    tool->keyPress(&esc, view);
+    send(QEvent::MouseButtonRelease, {70, 55, 0}, Qt::MiddleButton);
+    CHECK(near(world(b)[3], {-10, 40, 0}));
+    send(QEvent::MouseButtonPress, {20, 60, 0}, Qt::LeftButton);
+    tool->keyPress(&esc, view);
+    send(QEvent::MouseButtonRelease, {20, 60, 0}, Qt::LeftButton);
+    CHECK(last() == b);
+    CHECK(lila::ui::viewportTools::active() == tool);
+
+    // One undo takes back a placed joint and the turn it gave the one before.
+    drag({0, 80, 0}, {0, 80, 0});
+    CHECK(last() != b);
+    CHECK(g.children(b).size() == 1);
+    run("undo");
+    CHECK(g.children(b).empty());
+    CHECK(near(world(a)[0], glm::normalize(glm::dvec3(-10, 35, 0))));
+
+    drag({0, 80, 0}, {0, 80, 0});
+    QKeyEvent back(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier);
+    CHECK(tool->hotkey(back, ""));
+    CHECK(last() == b);
+    CHECK(g.children(b).empty());
+
+    // A joint from before the tool started keeps its axes.
+    lila::ui::viewportTools::set(nullptr);
+    run("setAttr", {{"args", {g.node(b)->path() + ".jointOrient", v3(0, 0, 0)}}});
+    const glm::dvec3 before = world(b)[0];
+    REQUIRE(lila::ui::actions::run("rig.jointTool"));
+    tool = lila::ui::viewportTools::active();
+    run("select", {{"args", {g.node(b)->path()}}});
+    drag({60, 60, 0}, {60, 60, 0});
+    CHECK(near(world(b)[0], before));
+    lila::ui::viewportTools::set(nullptr);
+}
+
+TEST_CASE("joint axes draw in colour when shown")
+{
+    run("newScene");
+    run("joint", {{"position", v3(0, 0, 0)}});
+    run("select", {{"args", json::array()}});
+    const auto lines = [&] {
+        lila::render::FrameState s;
+        lila::ui::OverlayPainter painter(s.overlayTris, 1.0);
+        for (const auto& d : lila::ui::viewportHooks::drawers())
+            d(s, painter, frontView());
+        return s.lines;
+    };
+    const auto off = lines();
+    CHECK(grayscale(off));
+    REQUIRE(lila::ui::actions::run("rig.jointAxes"));
+    CHECK(lines().size() == off.size() + 6);
+    CHECK_FALSE(grayscale(lines()));
+    REQUIRE(lila::ui::actions::run("rig.jointAxes"));
+    CHECK(lines().size() == off.size());
 }
 
 TEST_CASE("a weight paint stroke paints the current influence as one undo step")

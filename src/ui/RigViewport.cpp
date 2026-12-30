@@ -8,8 +8,10 @@
 #include "scene/Ik.h"
 #include "scene/Rig.h"
 #include "scene/RigElements.h"
+#include "scene/TransformOps.h"
 #include "ops/Command.h"
 #include "ops/CommandOptions.h"
+#include "ops/Undo.h"
 #include "ui/Actions.h"
 #include "ui/FileDialog.h"
 #include "ui/ViewportToast.h"
@@ -35,8 +37,10 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace lila::ui
 {
@@ -410,64 +414,252 @@ std::vector<viewportHooks::PickHit> pickJoints(QPointF a, QPointF b, bool click,
     return hits;
 }
 
-/** Click to place joints in a chain on the view plane through the last joint; Enter starts a new chain. */
+/** The point under the cursor on the world plane through anchor that most faces the camera, so front and side views place joints where they're drawn. */
+std::optional<glm::dvec3> facingPlaneHit(QPointF px, const glm::dvec3& anchor, const ViewInfo& view)
+{
+    glm::dvec3 o, d;
+    view.ray(px, o, d);
+    const glm::dvec3 vd = glm::abs(view.viewDir(anchor));
+    glm::dvec3 normal(0.0);
+    normal[vd.x > vd.y && vd.x > vd.z ? 0 : vd.y > vd.z ? 1 : 2] = 1.0;
+    const double denom = glm::dot(d, normal);
+    if (std::abs(denom) < 1e-9)
+        return std::nullopt;
+    return o + d * (glm::dot(anchor - o, normal) / denom);
+}
+
+glm::dvec3 jointPosition(NodeId id)
+{
+    scene::Graph& g = scene::Graph::current();
+    g.evaluate();
+    return glm::dvec3(g.node(id)->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3]);
+}
+
+/**
+ * Press and drag to place joints in a chain, each joint aimed at the next with Orient Joint's settings. A middle drag
+ * moves the last joint, Backspace removes it, Enter starts a new chain.
+ */
 class JointTool final : public ViewportTool
 {
 public:
     const char* name() const override { return "jointTool"; }
 
-    void activate() override { log::info("Joint tool: click to place joints, Enter to start a new chain, Esc to finish"); }
+    void activate() override { log::info("Joint tool: click or drag to place joints, middle-drag to move the last one, Enter to start a new chain, Esc to finish"); }
+    void deactivate() override { cancelStep(); }
 
     bool mousePress(QMouseEvent* e, const ViewInfo& view) override
     {
-        if (e->button() != Qt::LeftButton)
-            return false;
-        scene::Graph& g = scene::Graph::current();
-        g.evaluate();
-        glm::dvec3 anchor(0.0);
-        for (NodeId id : g.selection())
-            if (scene::Node* n = g.node(id); n && scene::rig::isJoint(*n))
-                anchor = glm::dvec3(n->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3]);
-        glm::dvec3 o, d;
-        view.ray(e->position(), o, d);
-        // The world plane most facing the camera, so front/side views place joints where they're drawn.
-        glm::dvec3 vd = glm::abs(view.viewDir(anchor));
-        glm::dvec3 normal(0.0);
-        normal[vd.x > vd.y && vd.x > vd.z ? 0 : vd.y > vd.z ? 1 : 2] = 1.0;
-        double denom = glm::dot(d, normal);
-        if (std::abs(denom) < 1e-9)
+        if (mPlacing || mMoving)
             return true;
-        double t = glm::dot(anchor - o, normal) / denom;
-        glm::dvec3 hit = o + d * t;
-        actions::run({{"command", "joint"}, {"args", {{"position", {hit.x, hit.y, hit.z}}}}});
-        // A joint placed in an isolated view joins its set, or it would vanish as it's made.
-        if (view.isolation && view.isolation->active())
-            scene::isolation::showInActive(g, g.selection(), true);
+        const NodeId last = lastJoint();
+        const glm::dvec3 anchor = last != scene::kNoNode ? jointPosition(last) : glm::dvec3(0.0);
+        const std::optional<glm::dvec3> hit = facingPlaneHit(e->position(), anchor, view);
+        if (e->button() == Qt::LeftButton)
+        {
+            if (hit)
+                mPlacing = Placing{last, anchor, *hit};
+            return true;
+        }
+        if (e->button() != Qt::MiddleButton || last == scene::kNoNode)
+            return false;
+        if (hit)
+            mMoving = Moving{last, anchor, *hit, scene::Graph::current().storedValue({last, scene::Transform::kTranslate})};
         return true;
     }
 
-    bool mouseRelease(QMouseEvent*, const ViewInfo&) override { return true; }
+    bool mouseMove(QMouseEvent* e, const ViewInfo& view) override
+    {
+        if (!mPlacing && !mMoving)
+            return false;
+        const std::optional<glm::dvec3> hit = facingPlaneHit(e->position(), mPlacing ? mPlacing->anchor : mMoving->from, view);
+        if (hit && mPlacing)
+            mPlacing->at = *hit;
+        else if (hit)
+        {
+            putBack();
+            mMoving->by = *hit - mMoving->grab;
+            withoutUndo([&] { scene::xformops::moveBy(scene::Graph::current(), {mMoving->id}, mMoving->by); });
+        }
+        viewportTools::requestRedraw();
+        return true;
+    }
+
+    bool mouseRelease(QMouseEvent*, const ViewInfo& view) override
+    {
+        if (const std::optional<Placing> p = std::exchange(mPlacing, std::nullopt))
+            place(p->at, view);
+        else if (mMoving)
+        {
+            putBack();
+            const Moving m = *std::exchange(mMoving, std::nullopt);
+            if (glm::length(m.by) > 1e-9)
+            {
+                UndoChunk chunk("Move Joint");
+                actions::run({{"command", "move"}, {"args", {{"args", {scene::Graph::current().node(m.id)->path()}}, {"by", {m.by.x, m.by.y, m.by.z}}}}});
+                orient(m.id);
+            }
+        }
+        return true;
+    }
 
     bool keyPress(QKeyEvent* e, const ViewInfo&) override
     {
+        if (e->key() == Qt::Key_Escape)
+        {
+            // Not from inside our own handler: set() destroys this tool.
+            if (!cancelStep())
+                QTimer::singleShot(0, [] { viewportTools::set(nullptr); });
+            return true;
+        }
+        if (mPlacing || mMoving)
+            return true;
         if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter)
         {
             scene::Graph::current().select({});
             return true;
         }
-        if (e->key() == Qt::Key_Escape)
-        {
-            // Not from inside our own handler: set() destroys this tool.
-            QTimer::singleShot(0, [] { viewportTools::set(nullptr); });
-            return true;
-        }
-        return false;
+        return e->key() == Qt::Key_Backspace && removeLast();
     }
 
-    void draw(render::FrameState&, OverlayPainter& p, const ViewInfo& view) override
+    bool hotkey(const QKeyEvent& e, std::string_view) override
     {
-        drawToolStatus(p, view, {.tool = "Joint", .prompt = "click to place", .keys = {{"Enter", "new chain"}, {"Esc", "finish"}}});
+        if (mPlacing || mMoving)
+        {
+            if (e.key() == Qt::Key_Escape)
+                cancelStep();
+            return true;
+        }
+        return e.key() == Qt::Key_Backspace && removeLast();
     }
+
+    bool cancelStep() override
+    {
+        const bool any = mPlacing || mMoving;
+        putBack();
+        mPlacing.reset();
+        mMoving.reset();
+        return any;
+    }
+
+    void draw(render::FrameState& s, OverlayPainter& p, const ViewInfo& view) override
+    {
+        if (mPlacing)
+        {
+            auto& out = PrefStore::get().value<bool>("general", "/rig/xrayJoints", false) ? s.linesXray : s.lines;
+            const glm::vec4 color = chainColor(0, chainStyle());
+            const scene::Node* parent = scene::Graph::current().node(mPlacing->parent);
+            const double r = (parent ? parent->as<double>(Joint::kRadius) : 1.0) * displayScale();
+            for (int i = 0; i < 3; ++i)
+                addCircle(out, mPlacing->at, glm::dmat3(1.0)[i], glm::dmat3(1.0)[(i + 1) % 3], r, color);
+            if (parent)
+                addBone(out, mPlacing->anchor, mPlacing->at, r, color);
+        }
+        drawToolStatus(p, view, {.tool = "Joint", .prompt = "click or drag to place",
+                                 .keys = {{"MMB", "move last joint"}, {"Backspace", "remove last joint"}, {"Enter", "new chain"}, {"Esc", "finish"}}});
+    }
+
+private:
+    struct Placing
+    {
+        NodeId parent = scene::kNoNode;
+        glm::dvec3 anchor{0.0};
+        glm::dvec3 at{0.0};
+    };
+    struct Moving
+    {
+        NodeId id = scene::kNoNode;
+        glm::dvec3 from{0.0};
+        glm::dvec3 grab{0.0};
+        scene::PlugValue translate;
+        glm::dvec3 by{0.0};
+    };
+
+    static NodeId lastJoint()
+    {
+        scene::Graph& g = scene::Graph::current();
+        for (auto it = g.selection().rbegin(); it != g.selection().rend(); ++it)
+            if (const scene::Node* n = g.node(*it); n && scene::rig::isJoint(*n))
+                return *it;
+        return scene::kNoNode;
+    }
+
+    template <class F> static void withoutUndo(F&& f)
+    {
+        UndoStack& u = UndoStack::get();
+        const bool was = u.enabled();
+        u.setEnabled(false);
+        f();
+        u.setEnabled(was);
+    }
+
+    /** Undoes the live part of a middle drag. */
+    void putBack()
+    {
+        if (mMoving && scene::Graph::current().node(mMoving->id))
+            withoutUndo([&] { scene::Graph::current().setValue({mMoving->id, scene::Transform::kTranslate}, mMoving->translate); });
+    }
+
+    void place(const glm::dvec3& at, const ViewInfo& view)
+    {
+        scene::Graph& g = scene::Graph::current();
+        UndoChunk chunk("Joint");
+        actions::run({{"command", "joint"}, {"args", {{"position", {at.x, at.y, at.z}}}}});
+        // A joint placed in an isolated view joins its set, or it would vanish as it's made.
+        if (view.isolation && view.isolation->active())
+            scene::isolation::showInActive(g, g.selection(), true);
+        if (const NodeId made = lastJoint(); made != scene::kNoNode)
+        {
+            mMade.insert(made);
+            orient(made);
+        }
+    }
+
+    static int jointsUnder(NodeId id)
+    {
+        scene::Graph& g = scene::Graph::current();
+        return int(std::ranges::count_if(g.children(id), [&](NodeId c) { return scene::rig::isJoint(*g.node(c)); }));
+    }
+
+    /** Aims the joint before id at it, and gives id the same axes. Only joints this tool made turn: others may be skinned or posed. */
+    void orient(NodeId id)
+    {
+        scene::Graph& g = scene::Graph::current();
+        nlohmann::json names = nlohmann::json::array();
+        if (const NodeId parent = g.parent(id); mMade.contains(parent) && jointsUnder(parent) == 1)
+            names.push_back(g.node(parent)->path());
+        if (mMade.contains(id) && jointsUnder(id) == 0)
+            names.push_back(g.node(id)->path());
+        if (names.empty())
+            return;
+        try
+        {
+            ops::execute("orientJoint", ops::options::callWith("orientJoint", {{"args", names}, {"children", false}}));
+        }
+        catch (const std::exception& e)
+        {
+            log::warn("Joint tool: {}", e.what());
+        }
+    }
+
+    /** Deletes the last joint when this tool made it, leaving the one before it to carry on from. */
+    bool removeLast()
+    {
+        scene::Graph& g = scene::Graph::current();
+        const NodeId last = lastJoint();
+        if (!mMade.contains(last) || !g.children(last).empty())
+            return false;
+        const NodeId parent = g.parent(last);
+        const bool chained = parent != scene::kNoNode && scene::rig::isJoint(*g.node(parent));
+        UndoChunk chunk("Remove Joint");
+        ops::execute("delete", {{"args", {g.node(last)->path()}}}, CallSource::UI);
+        g.select(chained ? std::vector<NodeId>{parent} : std::vector<NodeId>{});
+        viewportTools::requestRedraw();
+        return true;
+    }
+
+    std::optional<Placing> mPlacing;
+    std::optional<Moving> mMoving;
+    std::unordered_set<NodeId> mMade;
 };
 
 void command(const char* name, nlohmann::json args = nlohmann::json::object())
@@ -509,7 +701,7 @@ void registerRigActions()
         actions::add({.id = id, .label = label, .category = "Rig", .run = std::move(fn), .doc = doc, .python = python});
     };
     add("rig.jointTool", "Joint Tool", [] { viewportTools::set(std::make_unique<JointTool>()); }, "",
-        "Click in the viewport to place joints in a chain; Enter starts a new chain, Esc finishes.");
+        "Click or drag in the viewport to place joints in a chain, each aimed at the next. Middle-drag moves the last joint, Enter starts a new chain, Esc finishes.");
     add("rig.orientJoint", "Orient Joint", [] { command("orientJoint"); }, "orientJoint()",
         "Aims each selected joint's primary axis at its child, with the secondary axis toward a world axis.");
     add("rig.mirrorJoints", "Mirror Joints", [] { command("mirrorJoints"); }, "mirrorJoints()",
