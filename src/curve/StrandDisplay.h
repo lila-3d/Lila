@@ -14,7 +14,7 @@ class Node;
 
 namespace lila::curve
 {
-/** How a curve node draws: Auto is strands for a groom or a very large set, lines for the rest. */
+/** How a curve node draws: Auto is strands for a groom, a very large set or curves with their own widths, lines for the rest. */
 enum class DisplayAs
 {
     Auto,
@@ -35,6 +35,8 @@ inline constexpr glm::dvec3 kDefaultStrandColor{0.1559, 0.0723, 0.0284};
 LILA_SCENE_API bool showsGroom(const scene::Node& curve);
 /** The curve holds kAutoStrandPoints points or more. */
 LILA_SCENE_API bool isLargeSet(const scene::Node& curve);
+/** The curve's points carry widths of their own, as imported yarn and hair do. */
+LILA_SCENE_API bool hasWidths(const scene::Node& curve);
 /** The curve draws as strands. */
 LILA_SCENE_API bool showsStrands(const scene::Node& curve);
 

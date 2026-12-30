@@ -194,6 +194,11 @@ TEST_CASE("curves draw as strands when asked, or by themselves once the set is v
 
     // A width of 1 is a real width, except on a groom, where it means not set yet.
     s.pointAttrs[curve::kWidthAttr].assign(100, 1.0);
+    run("setAttr", {{"args", {few + ".displayAs", "Auto"}}});
+    fill(2);
+    CHECK(curve::showsStrands(*n));
+    run("setAttr", {{"args", {few + ".displayAs", "Lines"}}});
+    CHECK_FALSE(curve::showsStrands(*n));
     CHECK(curve::pointWidths(s, false));
     CHECK_FALSE(curve::pointWidths(s, true));
     run("newScene");

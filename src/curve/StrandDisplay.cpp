@@ -26,13 +26,19 @@ bool isLargeSet(const scene::Node& curve)
     return false;
 }
 
+bool hasWidths(const scene::Node& curve)
+{
+    const bool groom = showsGroom(curve);
+    return std::ranges::any_of(splinesOf(curve.value(CurveShape::kLocal)), [&](const Spline& s) { return pointWidths(s, groom) != nullptr; });
+}
+
 bool showsStrands(const scene::Node& curve)
 {
     switch (displayAs(curve))
     {
     case DisplayAs::Lines: return false;
     case DisplayAs::Strands: return true;
-    default: return showsGroom(curve) || isLargeSet(curve);
+    default: return showsGroom(curve) || isLargeSet(curve) || hasWidths(curve);
     }
 }
 
