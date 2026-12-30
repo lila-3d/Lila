@@ -19,6 +19,7 @@
 #include <QLabel>
 #include <QMouseEvent>
 
+#include <algorithm>
 #include <utility>
 
 using namespace lila;
@@ -133,10 +134,15 @@ TEST_CASE("a visible editor shows the next operation's fields at once")
     QApplication::processEvents();
     const std::string cube = ops::execute("polyCube", json::object())[0];
     ops::execute("selectComponents", {{"args", {cube}}, {"faces", {0}}});
+    // The rows an earlier operation left are hidden and still waiting to be deleted.
+    auto shown = [&] {
+        return std::ranges::count_if(editor.findChildren<QLabel*>(), [](QLabel* l) { return l->isVisible() && l->text() == "Thickness"; });
+    };
+    ops::execute("polyBevel", json::object(), CallSource::UI);
+    CHECK(shown() == 0);
+    ops::execute("selectComponents", {{"args", {cube}}, {"faces", {0}}});
     ops::execute("polyExtrude", {{"thickness", 20.0}}, CallSource::UI);
-    QLabel* label = labelNamed(&editor, "Thickness");
-    REQUIRE(label);
-    CHECK(label->isVisible());
+    CHECK(shown() == 1);
 }
 
 TEST_CASE("the Subdivide popup shows one Smooth, and the smoothing options only while it is on")
