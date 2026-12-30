@@ -17,6 +17,7 @@
 
 #include <cmath>
 #include <format>
+#include <limits>
 
 namespace lila::ui
 {
@@ -28,6 +29,8 @@ using scene::ComponentMode;
 
 constexpr double kGrabRadius = 10.0; // px
 constexpr double kDirectionPx = 4.0; // drag before a vertex slide picks its edges
+constexpr double kLeanShare = 1e-3;  // of the rails' summed length: a smaller lean is no direction
+constexpr double kRailPx = 3.0;      // a rail seen shorter than this can't be followed by the cursor
 
 const glm::vec4 kRail(0.6f, 0.6f, 0.6f, 0.8f);
 
@@ -223,20 +226,26 @@ private:
         if (kind != ComponentMode::Vertex)
         {
             glm::dvec3 lean(0.0);
+            double reach = 0.0;
             for (Piece& piece : d.pieces)
             {
                 piece.rails = scene::slideRails(*piece.base, piece.world, kind, piece.ids, std::nullopt);
+                d.hasRails = d.hasRails || !piece.rails.points.empty();
                 const geo::Mesh& m = *piece.base;
                 for (size_t k = 0; k < piece.rails.points.size(); ++k)
                 {
                     const glm::dvec3 at = piece.worldOf(m.position(piece.rails.points[k]));
-                    if (Index to = piece.rails.ends[k][0]; to != kInvalid)
-                        lean += piece.worldOf(m.position(to)) - at;
-                    if (Index to = piece.rails.ends[k][1]; to != kInvalid)
-                        lean -= piece.worldOf(m.position(to)) - at;
+                    for (int s = 0; s < 2; ++s)
+                        if (Index to = piece.rails.ends[k][size_t(s)]; to != kInvalid)
+                        {
+                            const glm::dvec3 rail = piece.worldOf(m.position(to)) - at;
+                            lean += s == 0 ? rail : -rail;
+                            reach += glm::length(rail);
+                        }
                 }
             }
-            if (glm::length(lean) > 1e-12)
+            // The rails of a loop round a flat rim point every way and cancel out; its chain keeps its own orientation.
+            if (glm::length(lean) > kLeanShare * reach)
                 setDirection(d, glm::normalize(lean));
         }
         mDrag = std::move(d);
@@ -295,30 +304,35 @@ private:
         return glm::length(sum) > 1e-12 ? glm::normalize(sum) : glm::dvec3(0.0);
     }
 
-    /** Average screen offset to each side's rail ends. */
+    /** Screen offsets to each side's rail end, for the sliding point nearest the press: the drag keeps it under the cursor. */
     std::array<QPointF, 2> sideVectors(const ViewInfo& view) const
     {
-        std::array<QPointF, 2> sum{};
-        std::array<int, 2> count{};
+        std::array<QPointF, 2> best{};
+        double nearest = std::numeric_limits<double>::infinity();
         for (const Piece& piece : mDrag->pieces)
         {
             const geo::Mesh& m = *piece.base;
             for (size_t k = 0; k < piece.rails.points.size(); ++k)
             {
                 const std::optional<QPointF> a = view.project(piece.worldOf(m.position(piece.rails.points[k])));
-                for (int s = 0; s < 2; ++s)
-                    if (Index to = piece.rails.ends[k][size_t(s)]; a && to != kInvalid)
+                if (!a || distPx(*a, mDrag->press) >= nearest)
+                    continue;
+                std::array<QPointF, 2> sides{};
+                double longest = 0.0;
+                for (size_t s = 0; s < 2; ++s)
+                    if (Index to = piece.rails.ends[k][s]; to != kInvalid)
                         if (const std::optional<QPointF> b = view.project(piece.worldOf(m.position(to))))
                         {
-                            sum[size_t(s)] += *b - *a;
-                            ++count[size_t(s)];
+                            sides[s] = *b - *a;
+                            longest = std::max(longest, distPx(*a, *b));
                         }
+                if (longest < kRailPx)
+                    continue;
+                nearest = distPx(*a, mDrag->press);
+                best = sides;
             }
         }
-        for (int s = 0; s < 2; ++s)
-            if (count[size_t(s)])
-                sum[size_t(s)] /= double(count[size_t(s)]);
-        return sum;
+        return best;
     }
 
     void update(const ViewInfo& view, bool even)
@@ -382,13 +396,14 @@ private:
         restore();
         const Drag d = std::move(*mDrag);
         mDrag.reset();
-        if (d.hasRails && d.direction && std::abs(d.amount) > 1e-6)
+        if (d.hasRails && std::abs(d.amount) > 1e-6)
         {
             try
             {
-                const glm::dvec3& dir = *d.direction;
-                ops::execute("polySlide", {{"amount", std::round(d.amount * 1e4) / 1e4}, {"direction", {dir.x, dir.y, dir.z}}, {"even", d.even}},
-                             CallSource::UI);
+                nlohmann::json call = {{"amount", std::round(d.amount * 1e4) / 1e4}, {"even", d.even}};
+                if (d.direction)
+                    call["direction"] = {d.direction->x, d.direction->y, d.direction->z};
+                ops::execute("polySlide", call, CallSource::UI);
             }
             catch (const CommandError& e)
             {
