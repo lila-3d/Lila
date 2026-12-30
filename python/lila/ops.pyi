@@ -6812,7 +6812,7 @@ def move(*objects: Any, by: Sequence[float] | None = None, to: Sequence[float] |
         space: 'world', 'object' or 'parent' for `by`. Default 'world'.
     """
 
-def moveComponents(by: Sequence[float] | None = None, normal: float | None = None, uvn: Sequence[float] | None = None, onto: Sequence[Any] | None = None) -> Any:
+def moveComponents(by: Sequence[float] | None = None, normal: float | None = None, uvn: Sequence[float] | None = None, onto: Sequence[Any] | None = None, along: str | None = None) -> Any:
     """Move the selected components by an offset in world space, or with normal= push each point along its own vertex normal (a face selection uses only the selected faces' normals, so the region inflates as a whole). Give uvn= to also slide each point along its own surface tangents. U follows the uv0 u direction where the mesh has uvs (in edge mode, the selected edges), else the world axis least aligned with the selection's normal. V completes the frame. Curve points use the curve's frame, where U is its tangent (a handle's own direction), N is across it within its plane and V is out of the plane.
 
     Args:
@@ -6820,6 +6820,7 @@ def moveComponents(by: Sequence[float] | None = None, normal: float | None = Non
         normal: Distance along the vertex normals, cm.
         uvn: Distances along each point's own U tangent, V tangent and normal, cm.
         onto: Meshes each moved point is then snapped to, at the closest point on their surface.
+        along: With by=, hold each point to its own edges, up to the next vertex, or to the surface as it was. One of 'edge', 'surface'.
     """
 
 def moveFieldLayer(*objects: Any, index: int | None = None, to: int | None = None) -> Any:
@@ -8228,12 +8229,13 @@ def polyReduce(*objects: Any, ratio: float | None = None, targetTriangles: int |
         quads: Join triangle pairs back into quads where they make good ones. Default False.
     """
 
-def polySeparate(*objects: Any, components: bool | None = None) -> Any:
-    """Split meshes into objects. With edges selected, cuts along them; with vertices, along the edges between them; with faces, cuts out each connected patch. Parts the selection doesn't cut out stay in the original object. With nothing selected on the meshes, or with objects named, one object per connected part. Returns the new names.
+def polySeparate(*objects: Any, components: bool | None = None, keepOriginal: bool | None = None) -> Any:
+    """Split meshes into objects. With edges selected, cuts along them; with vertices, along the edges between them; with faces, cuts out each connected patch. Parts the selection doesn't cut out stay in the original object. With nothing selected on the meshes, or with objects named, one object per connected part. keepOriginal leaves the original mesh as it was. Returns the new names.
 
     Args:
         objects: objects.
         components: Cut along the selected edges, vertices or faces. Off splits whole meshes into their connected parts. Default True.
+        keepOriginal: Leave the original mesh as it is and make the new objects from copies of its faces. Default False.
 
     Examples:
         selectComponents("pTorus1", edges=[0, 1, 2])
@@ -9622,7 +9624,7 @@ def roof(*objects: Any, pitch: float | None = None, height: float | None = None,
         name: Mesh name; made unique. Short form n.
     """
 
-def rotate(*objects: Any, by: Sequence[float] | None = None, to: Sequence[float] | None = None, x: float | None = None, y: float | None = None, z: float | None = None, space: str | None = None) -> Any:
+def rotate(*objects: Any, by: Sequence[float] | None = None, to: Sequence[float] | None = None, x: float | None = None, y: float | None = None, z: float | None = None, space: str | None = None, topOnly: bool | None = None) -> Any:
     """Rotate objects about their pivots. rotate(by=(x, y, z)) adds a rotation (degrees, XYZ order) in `space`; rotate(to=(x, y, z)) sets the local Euler angles.
 
     rotate(x=90) sets one local angle and leaves the others. With components selected it turns them that far about the world axis through their centre instead.
@@ -9635,6 +9637,7 @@ def rotate(*objects: Any, by: Sequence[float] | None = None, to: Sequence[float]
         y: Local Y rotation, degrees.
         z: Local Z rotation, degrees.
         space: 'world', 'object' or 'parent' for `by`, or 'gimbal' to add `by` to the rotate channels. Default 'world'.
+        topOnly: With `by`, turn only the topmost of nested joints. Off, every joint turns, so a chain curls. Default False.
     """
 
 def rotateComponents(by: Sequence[float] | None = None, pivot: Sequence[float] | None = None) -> Any:
