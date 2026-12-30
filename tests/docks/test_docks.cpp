@@ -693,6 +693,35 @@ TEST_CASE("a second layout restored while a window that opened maximized is stil
     CHECK(w.docks["right"]->isVisible());
 }
 
+TEST_CASE("a dock that floats while the window's repainting is off draws once it is back on")
+{
+    QMainWindow window;
+    window.setCentralWidget(new QLabel("centre"));
+    auto* dock = new QDockWidget("Docs", &window);
+    dock->setObjectName("docs");
+    dock->setWidget(new QLabel("page"));
+    window.addDockWidget(Qt::RightDockWidgetArea, dock);
+    window.show();
+    settle();
+    const QByteArray docked = window.saveState();
+    dock->setFloating(true);
+    settle();
+    const QByteArray floating = window.saveState();
+    REQUIRE(restoreDockState(&window, docked));
+    settle();
+    REQUIRE_FALSE(dock->isFloating());
+
+    window.setUpdatesEnabled(false);
+    REQUIRE(restoreDockState(&window, floating));
+    REQUIRE(dock->isFloating());
+    CHECK_FALSE(dock->updatesEnabled());
+    resumeUpdates(&window);
+    settle();
+    CHECK(window.updatesEnabled());
+    CHECK(dock->updatesEnabled());
+    CHECK(dock->widget()->updatesEnabled());
+}
+
 TEST_CASE("revealing a floating dock that was never sized centres it at a usable size")
 {
     QMainWindow window;

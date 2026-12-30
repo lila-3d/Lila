@@ -55,6 +55,12 @@ LILA_UI_API void addLazyDock(const std::string& name, std::function<QDockWidget*
 LILA_UI_API bool restoreDockState(QMainWindow* window, const QByteArray& state);
 
 /**
+ * Turns repainting back on for the window and its floating docks. Qt skips floating docks when the window's updates come
+ * back on, so one that floated while they were off would take clicks without ever drawing.
+ */
+LILA_UI_API void resumeUpdates(QMainWindow* window);
+
+/**
  * Named layouts in the main window: the Windows > Layouts menu, the switcher in the menu bar's corner, the manager
  * dialog and the window.layout.* actions. Installs the hooks behind the applyLayout and saveLayout commands.
  */

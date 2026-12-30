@@ -583,6 +583,14 @@ bool restoreDockState(QMainWindow* window, const QByteArray& state)
     return ok;
 }
 
+void resumeUpdates(QMainWindow* window)
+{
+    window->setUpdatesEnabled(true);
+    for (QDockWidget* d : window->findChildren<QDockWidget*>())
+        if (d->isWindow())
+            d->setUpdatesEnabled(true);
+}
+
 void LayoutController::applyPreset(const json& preset)
 {
     // Qt's dock layout must not re-enter the event loop while it rearranges: events run there can delete what it uses.
@@ -735,7 +743,7 @@ void LayoutController::apply(const json& layout)
             if (s.contains("height"))
                 window->resizeDocks({d}, {int(s["height"].get<double>() * window->height())}, Qt::Vertical);
         }
-        window->setUpdatesEnabled(true);
+        resumeUpdates(window);
     });
 }
 
