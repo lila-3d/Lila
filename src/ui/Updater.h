@@ -71,7 +71,14 @@ LILA_UI_API Release parseManifest(const nlohmann::json& j);
  */
 LILA_UI_API std::vector<std::string> changedFiles(const std::filesystem::path& dir, const nlohmann::json& manifest);
 
-/** The startup check, a few seconds after launch. Quiet when there's nothing new or the check fails. */
+/** Starts the update check on another thread while Lila loads. */
+LILA_UI_API void beginStartupCheck();
+/**
+ * Offers a newer Lila before the main window opens, when beginStartupCheck already has the answer; it never waits for one.
+ * True means the update downloaded and Lila should exit to install it.
+ */
+LILA_UI_API bool offerBeforeWindow();
+/** Once the window is open: offers what offerBeforeWindow had no answer for yet. Quiet when there's nothing new or the check fails. */
 LILA_UI_API void startAutoCheck(QWidget* window);
 /**
  * Called before the renderer starts. When the last start never reached startupFinished (a driver crash while building

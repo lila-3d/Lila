@@ -52,6 +52,8 @@ namespace
 {
 constexpr const char* kManifestUrl = "https://github.com/lila-3d/Lila/releases/latest/download/latest.json";
 constexpr int kStartupDelayMs = 15 * 1000;
+/** After the window opens, so the offer doesn't land in the middle of a scene loading. */
+constexpr int kLateOfferMs = 3 * 1000;
 constexpr int kRetryDelaysS[] = {5, 15, 30, 60, 120};
 constexpr double kMB = 1024.0 * 1024.0;
 /** The installer's AppId (scripts/installer/Lila.iss): an all-users install registers it under HKLM. */
@@ -168,22 +170,33 @@ bool otherInstancesRunning()
 #endif
 }
 
-void fetchManifest(std::function<void(bool ok, const Release&)> done)
+QNetworkRequest manifestRequest()
 {
     QNetworkRequest req{QUrl(QString::fromStdString(manifestUrl()))};
     req.setTransferTimeout(10000);
     req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
-    QNetworkReply* reply = nam().get(req);
+    return req;
+}
+
+/** The release a finished reply names; nothing when the check failed. */
+std::optional<Release> readManifest(QNetworkReply& reply)
+{
+    if (reply.error() != QNetworkReply::NoError)
+    {
+        log::info("update check failed: {}", reply.errorString().toStdString());
+        return std::nullopt;
+    }
+    Release r = parseManifest(nlohmann::json::parse(reply.readAll().toStdString(), nullptr, false));
+    return r.version.empty() ? std::nullopt : std::optional(std::move(r));
+}
+
+void fetchManifest(std::function<void(bool ok, const Release&)> done)
+{
+    QNetworkReply* reply = nam().get(manifestRequest());
     QObject::connect(reply, &QNetworkReply::finished, qApp, [reply, done] {
         reply->deleteLater();
-        if (reply->error() != QNetworkReply::NoError)
-        {
-            log::info("update check failed: {}", reply->errorString().toStdString());
-            done(false, {});
-            return;
-        }
-        Release r = parseManifest(nlohmann::json::parse(reply->readAll().toStdString(), nullptr, false));
-        done(!r.version.empty(), r);
+        const std::optional<Release> r = readManifest(*reply);
+        done(r.has_value(), r.value_or(Release{}));
     });
 }
 
@@ -656,7 +669,15 @@ void install(QWidget* window, const Release& r, bool closeWhenReady)
     });
 }
 
-void offer(QWidget* window, const Release& r)
+enum class Answer
+{
+    InstallNow,
+    InstallOnClose,
+    NotNow,
+};
+
+/** Asks about a newer Lila. A skipped version is remembered and the release page opened here. */
+Answer ask(QWidget* window, const Release& r)
 {
     QMessageBox box(window);
     box.setWindowTitle("Update");
@@ -698,14 +719,39 @@ void offer(QWidget* window, const Release& r)
     box.setEscapeButton(later);
     box.exec();
     if (now && box.clickedButton() == now)
-        install(window, r, true);
-    else if (onClose && box.clickedButton() == onClose)
-        install(window, r, false);
-    else if (page && box.clickedButton() == page)
+        return Answer::InstallNow;
+    if (onClose && box.clickedButton() == onClose)
+        return Answer::InstallOnClose;
+    if (page && box.clickedButton() == page)
         QDesktopServices::openUrl(QUrl(QString::fromStdString(r.page)));
     else if (box.clickedButton() == skip)
         PrefStore::get().set("general", kSkipPref, r.version);
+    return Answer::NotNow;
 }
+
+void offer(QWidget* window, const Release& r)
+{
+    if (const Answer a = ask(window, r); a != Answer::NotNow)
+        install(window, r, a == Answer::InstallNow);
+}
+
+bool autoChecks() { return supported() && PrefStore::get().value<bool>("general", kCheckPref, true); }
+
+/** Newer than this Lila and not a version the user skipped. */
+bool worthOffering(const Release& r)
+{
+    return compareVersions(r.version, version::number()) > 0 && PrefStore::get().value<std::string>("general", kSkipPref, "") != r.version;
+}
+
+/** The check that runs beside startup. The worker writes the release, then sets done. */
+struct StartupCheck
+{
+    std::atomic<bool> done = false;
+    std::optional<Release> release;
+};
+std::shared_ptr<StartupCheck> gStartupCheck;
+/** Install When Lila Closes was picked before there was a window to download under. */
+std::optional<Release> gInstallOnClose;
 
 /** Help > Check for Updates during a download: its progress, and a way to stop it. */
 void showDownload(QWidget* window)
@@ -879,6 +925,24 @@ std::filesystem::path installerLog()
     return std::filesystem::path(installerLogPath().toStdWString());
 }
 
+void beginStartupCheck()
+{
+    if (!autoChecks())
+        return;
+    gStartupCheck = std::make_shared<StartupCheck>();
+    // On its own thread: the main one is busy loading, and following the redirects needs an event loop.
+    QThreadPool::globalInstance()->start([check = gStartupCheck] {
+        QNetworkAccessManager net;
+        QEventLoop loop;
+        const std::unique_ptr<QNetworkReply> reply(net.get(manifestRequest()));
+        QObject::connect(reply.get(), &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        if (!reply->isFinished())
+            loop.exec();
+        check->release = readManifest(*reply);
+        check->done = true;
+    });
+}
+
 void startAutoCheck(QWidget* window)
 {
     if (supported())
@@ -889,16 +953,29 @@ void startAutoCheck(QWidget* window)
             if (win)
                 checkAfterUpdate(win);
         });
-    if (!supported() || !PrefStore::get().value<bool>("general", kCheckPref, true))
+    if (!autoChecks())
+        return;
+    if (const std::optional<Release> r = std::exchange(gInstallOnClose, std::nullopt))
+    {
+        install(window, *r, false);
+        return;
+    }
+    if (!gStartupCheck)
         return;
     QPointer<QWidget> win(window);
-    QTimer::singleShot(kStartupDelayMs, qApp, [win] {
-        fetchManifest([win](bool ok, const Release& r) {
-            if (!ok || !win || state().download || state().checking || compareVersions(r.version, version::number()) <= 0)
-                return;
-            if (PrefStore::get().value<std::string>("general", kSkipPref, "") == r.version)
-                return;
+    const auto offerIfNew = [win](const Release& r) {
+        if (win && !state().download && !state().checking && worthOffering(r))
             offer(win, r);
+    };
+    // The answer came after the window opened. A check that failed gets one more try.
+    QTimer::singleShot(kLateOfferMs, qApp, [offerIfNew, check = std::exchange(gStartupCheck, nullptr)] {
+        if (check->done && check->release)
+            return offerIfNew(*check->release);
+        QTimer::singleShot(kStartupDelayMs - kLateOfferMs, qApp, [offerIfNew] {
+            fetchManifest([offerIfNew](bool ok, const Release& r) {
+                if (ok)
+                    offerIfNew(r);
+            });
         });
     });
 }
@@ -980,6 +1057,23 @@ bool updateBeforeStart()
     box.setEscapeButton(start);
     box.exec();
     return box.clickedButton() == now && downloadBeforeStart(r);
+}
+
+bool offerBeforeWindow()
+{
+    if (!gStartupCheck || !gStartupCheck->done || !gStartupCheck->release)
+        return false;
+    const Release r = *std::exchange(gStartupCheck, nullptr)->release;
+    if (!worthOffering(r))
+        return false;
+    log::info("offering Lila {} before the window opens", r.version);
+    switch (ask(nullptr, r))
+    {
+    case Answer::InstallNow: return downloadBeforeStart(r);
+    case Answer::InstallOnClose: gInstallOnClose = r; break;
+    case Answer::NotNow: break;
+    }
+    return false;
 }
 
 void startupFinished()

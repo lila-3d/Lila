@@ -305,6 +305,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
         updater::installPendingOnExit();
         return 0;
     }
+    updater::beginStartupCheck();
 
     registerUi();
     Hotkeys::get().install();
@@ -359,6 +360,8 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     std::vector<io::recovery::Session> stale = io::recovery::staleSessions(io::recovery::sessionsDir(), io::recovery::currentPid());
     io::recovery::beginSession();
     io::recovery::installCrashSave();
+    // A -c command runs unattended, so nothing may ask first.
+    if (!opts.command.empty() || !updater::offerBeforeWindow())
     {
         MainWindow window;
         window.show();
