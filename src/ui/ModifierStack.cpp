@@ -1232,14 +1232,17 @@ QWidget* ModifierStackWidget::buildHeaderFor(QWidget* card, QWidget* body, NodeI
     }
 
     h->addSpacing(8);
-    auto* apply = stackButton("check", "<b>Apply</b><br>Bake this modifier, and those before it, into the base mesh.", header);
+    // The list runs from the source down, so the modifiers baked along with this one are the ones shown above it.
+    const QString applyLabel = index > 0 ? "Apply This and Above" : "Apply";
+    auto* apply = stackButton("check", index > 0 ? "<b>Apply This and Above</b><br>Bake this modifier and every one above it into the base mesh."
+                                                 : "<b>Apply</b><br>Bake this modifier into the base mesh.", header);
     connect(apply, &QToolButton::clicked, this, [id] { runUi("applyModifier", {{"args", {nameOf(id)}}}); });
     h->addWidget(apply);
 
     auto* menuButton = stackButton("dots", "<b>More</b><br>Duplicate, reorder, select or delete this modifier.", header);
     menuButton->setPopupMode(QToolButton::InstantPopup);
     auto* menu = new QMenu(menuButton);
-    menu->addAction(icon("check"), "Apply", this, [id] { runUi("applyModifier", {{"args", {nameOf(id)}}}); });
+    menu->addAction(icon("check"), applyLabel, this, [id] { runUi("applyModifier", {{"args", {nameOf(id)}}}); });
     menu->addAction(icon("copy"), "Duplicate", this, [id] { runUi("duplicateModifier", {{"args", {nameOf(id)}}}); });
     menu->addAction(icon("clipboard-copy"), "Copy", this, [id] { copyModifiers({nameOf(id)}); });
     menu->addSeparator();
