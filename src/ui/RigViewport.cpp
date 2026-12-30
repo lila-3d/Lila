@@ -32,6 +32,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <unordered_map>
@@ -50,6 +51,9 @@ const glm::vec4 kSelectedJointColor(0.95f, 0.95f, 0.95f, 1.0f);
 
 using scene::Joint;
 using scene::NodeId;
+
+/** Draws every joint's local axes. */
+constexpr const char* kJointAxes = "/rig/jointAxes";
 
 double displayScale() { return PrefStore::get().value<double>("general", "/rig/jointDisplayScale", 1.0); }
 
@@ -253,6 +257,13 @@ void drawJoints(render::FrameState& s, OverlayPainter&, const ViewInfo& view)
         return under.contains(child) ? kChildOfSelectedJointColor : kJointColor;
     };
 
+    const bool showAxes = PrefStore::get().value<bool>("general", kJointAxes, false);
+    std::array<glm::vec4, 3> axisColors;
+    for (int i = 0; i < 3; ++i)
+    {
+        const glm::vec3 c = viewportDisplay::axisColor(i);
+        axisColors[i] = {jointLinear(c.r), jointLinear(c.g), jointLinear(c.b), 1.0f};
+    }
     for (const Styled& st : styled)
     {
         scene::Node* n = g.node(st.id);
@@ -269,6 +280,9 @@ void drawJoints(render::FrameState& s, OverlayPainter&, const ViewInfo& view)
             addCircle(out, p, axes[1], axes[2], r, color);
             addCircle(out, p, axes[2], axes[0], r, color);
         }
+        if (showAxes)
+            for (int i = 0; i < 3; ++i)
+                addLine(out, p, p + axes[i] * r * 2.5, axisColors[i]);
         for (NodeId c : childJoints(g, st.id, view))
             addBone(out, p, glm::dvec3(g.node(c)->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3]), r, boneColor(st, c));
     }
@@ -657,6 +671,15 @@ void registerRigActions()
     }, "", "Draws joints through meshes so they can be seen and picked inside.");
     if (Action* xray = actions::registry().find("rig.xrayJoints"))
         xray->checked = [] { return PrefStore::get().value<bool>("general", "/rig/xrayJoints", false); };
+    add("rig.jointAxes", "Joint Axes", [] {
+        PrefStore::get().set("general", kJointAxes, !PrefStore::get().value<bool>("general", kJointAxes, false));
+        viewportTools::requestRedraw();
+    }, "", "Shows each joint's local X, Y and Z axes. Rotate a joint while editing its pivot to turn its axes, or type in Joint Orient.");
+    if (Action* axes = actions::registry().find("rig.jointAxes"))
+    {
+        axes->checked = [] { return PrefStore::get().value<bool>("general", kJointAxes, false); };
+        axes->keywords = {"local rotation axis", "local rotation axes", "orientation", "LRA"};
+    }
 }
 } // namespace
 

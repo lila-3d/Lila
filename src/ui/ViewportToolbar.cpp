@@ -94,6 +94,8 @@ std::optional<bool> viewportActionState(const std::string& id, const ViewportWid
         return !wire && materialsShown();
     if (id == "rig.xrayJoints")
         return generalPref("/rig/xrayJoints", false);
+    if (id == "rig.jointAxes")
+        return generalPref("/rig/jointAxes", false);
     if (id == "retopo.toggleSnapSpace")
         return RetopoDrawTool::snapObjectSpace();
     if (std::optional<bool> tool = toolActionState(id))

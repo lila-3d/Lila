@@ -267,7 +267,7 @@ void MainWindow::buildMenus()
                        "rig.bindSkinHeatmap", "rig.unbindSkin", "rig.addInfluence", "rig.removeInfluence", "rig.goToBindPose", "rig.editSkeleton", "#Weights", "rig.paintWeights", "rig.mirrorSkinWeights",
                        "rig.copySkinWeights", "rig.copySkinWeightsClipboard", "rig.pasteSkinWeights", "rig.exportSkinWeights", "rig.importSkinWeights", "rig.normalizeWeights", "rig.pruneWeights", "rig.relaxWeights", "rig.settleWeights", "rig.settleWeightsSimulate", "rig.selectAutomaticWeights", "rig.acceptWeights", "#Constraints", "rig.parentConstraint", "rig.pointConstraint",
                        "rig.orientConstraint", "rig.aimConstraint", "rig.removeConstraint", "rig.pin", "rig.bakePin", "#Curve Controls", "curve.controls",
-                       "curve.removeControls", "#IK", "rig.ikHandle", "#Bend Bones", "rig.bendBones", "rig.splineChain", "rig.hoseLimb", "rig.hoseFingers", "rig.bendBoneCV", "rig.mirrorBoneCVs", "rig.bakeBendBones", "#Soft Net", "rig.softNet", "rig.softNetLimbStations", "rig.softNetRebind", "rig.mirrorSoftNetKnots", "rig.softNetShowAllKnots", "rig.softNetUnreal", "#Display", "rig.xrayJoints", "rig.showIkLimits",
+                       "curve.removeControls", "#IK", "rig.ikHandle", "#Bend Bones", "rig.bendBones", "rig.splineChain", "rig.hoseLimb", "rig.hoseFingers", "rig.bendBoneCV", "rig.mirrorBoneCVs", "rig.bakeBendBones", "#Soft Net", "rig.softNet", "rig.softNetLimbStations", "rig.softNetRebind", "rig.mirrorSoftNetKnots", "rig.softNetShowAllKnots", "rig.softNetUnreal", "#Display", "rig.xrayJoints", "rig.jointAxes", "rig.showIkLimits",
                        "rig.dominantInfluenceSelect"});
     addSubmenu("Rig", "Weight Proxy");
     menus::addActions("Rig/Weight Proxy", {"rig.createWeightProxy", "rig.pushProxyWeights", "rig.pullProxyWeights"});
@@ -570,7 +570,7 @@ void MainWindow::buildPanelMenus()
                                  "viewport.modifierEdges"});
     menus::addActions("panel.Show", {"display.hide", "display.show", "display.showLastHidden", "display.showAll", "", "viewport.isolate", "viewport.isolateAdd",
                               "viewport.isolateRemove", "viewport.show.curve", "viewport.show.mesh", "viewport.show.collision", "viewport.collisionWireframe", "viewport.show.joint",
-                              "viewport.show.light", "viewport.show.locator", "rig.xrayJoints", "measure.toggleShow",
+                              "viewport.show.light", "viewport.show.locator", "rig.xrayJoints", "rig.jointAxes", "measure.toggleShow",
                               "viewport.toggleImagePlanes", "referenceOverlay.toggle", "", "viewport.toggleDebugDraw", "viewport.clearDebugDraw"});
     menus::addActions("panel.Renderer", {"window.renderSettings"});
     menus::addActions("panel.Panels", {"viewport.lookThroughSelected"});

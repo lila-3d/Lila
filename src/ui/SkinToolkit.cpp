@@ -125,7 +125,7 @@ SkinToolkit::SkinToolkit(QWidget* parent) : QWidget(parent)
     add("Weight Proxy",
         skinGroup({row("rig.createWeightProxy", "Create", body), row("rig.pushProxyWeights", "Push", body), row("rig.pullProxyWeights", "Pull", body)}, {}, body),
         false);
-    add("Display", skinGroup({row("viewport.show.joint", "Joints", body), row("rig.xrayJoints", "X-Ray Joints", body),
+    add("Display", skinGroup({row("viewport.show.joint", "Joints", body), row("rig.xrayJoints", "X-Ray Joints", body), row("rig.jointAxes", "Joint Axes", body),
                           row("rig.showIkLimits", "IK Limits", body), row("viewport.grayscaleWeights", "Grayscale", body)},
                          {}, body));
 

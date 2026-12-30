@@ -1483,7 +1483,10 @@ void ViewportHeader::fillShowMenu(QMenu* m)
     m->addSection("Selection Display");
     row("viewport.toggleXray");
     if (hdrRelevant(vc::Joints, "rig.xrayJoints", mView))
+    {
         row("rig.xrayJoints");
+        row("rig.jointAxes");
+    }
 
     m->addSection("Aids");
     hdrSubmenu(m, "Mesh Display", [this](QMenu* s) { displayAids::fillMenu(s, mView); });
