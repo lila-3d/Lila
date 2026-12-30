@@ -58,6 +58,8 @@ LILA_UI_API void addCustom(const std::string& actionId, std::function<void()> op
 /** Owned by the extension and removed when it unloads. */
 LILA_UI_API uint64_t addCustom(ext::Context& ctx, const std::string& actionId, std::function<void()> open);
 LILA_UI_API bool removeCustom(const std::string& actionId);
+/** Whether an options window for the command is showing. */
+LILA_UI_API bool isOpenFor(const std::string& command);
 
 /**
  * The action id whose options a commit of row a in menu at global should open instead of running it: the cursor is
