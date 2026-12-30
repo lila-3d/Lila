@@ -262,15 +262,26 @@ TEST_CASE("joint axes draw in colour when shown")
         lila::ui::OverlayPainter painter(s.overlayTris, 1.0);
         for (const auto& d : lila::ui::viewportHooks::drawers())
             d(s, painter, frontView());
-        return s.lines;
+        return s;
     };
-    const auto off = lines();
-    CHECK(grayscale(off));
+    CHECK(lines().jointAxes.empty());
     REQUIRE(lila::ui::actions::run("rig.jointAxes"));
-    CHECK(lines().size() == off.size() + 6);
-    CHECK_FALSE(grayscale(lines()));
+    const auto on = lines();
+    REQUIRE(on.jointAxes.size() == 6);
+    CHECK_FALSE(grayscale(on.jointAxes));
+    CHECK(grayscale(on.lines));
+
+    auto& prefs = lila::PrefStore::get();
+    prefs.set("general", "/rig/jointAxisLength", 5.0);
+    prefs.set("general", "/rig/jointAxisWidth", 4.0);
+    const auto longer = lines();
+    CHECK(glm::distance(longer.jointAxes[0].pos, longer.jointAxes[1].pos) ==
+          doctest::Approx(2.0 * glm::distance(on.jointAxes[0].pos, on.jointAxes[1].pos)));
+    CHECK(longer.jointAxisWidth == doctest::Approx(4.0));
+    prefs.set("general", "/rig/jointAxisLength", 2.5);
+    prefs.set("general", "/rig/jointAxisWidth", 2.0);
     REQUIRE(lila::ui::actions::run("rig.jointAxes"));
-    CHECK(lines().size() == off.size());
+    CHECK(lines().jointAxes.empty());
 }
 
 TEST_CASE("a weight paint stroke paints the current influence as one undo step")

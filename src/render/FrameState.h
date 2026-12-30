@@ -744,6 +744,10 @@ struct FrameState
      */
     std::vector<LineVertex> curveHalo, curveLines, curveHaloBold, curveLinesBold;
     float curveWidth = 2.0f, curveBoldWidth = 3.0f, curveHaloWidth = 4.0f, curveHaloBoldWidth = 5.0f;
+    /** Joints' local axes at their own width in device pixels: drawn like linesOnTop, or with xray over every surface. */
+    std::vector<LineVertex> jointAxes;
+    float jointAxisWidth = 1.0f;
+    bool jointAxesXray = false;
     std::vector<LineVertex> tris3d;     // world-space triangle list, blended and biased toward the camera, no depth write
     /** Ink strokes, world-space triangle lists drawn in the scene pass (so temporal AA smooths them): those in front, and those hidden. */
     std::vector<LineVertex> inkStrokes, inkHidden;
@@ -784,6 +788,7 @@ inline void reuseBuffers(FrameState& to, FrameState& from)
     take(to.curveLines, from.curveLines);
     take(to.curveHaloBold, from.curveHaloBold);
     take(to.curveLinesBold, from.curveLinesBold);
+    take(to.jointAxes, from.jointAxes);
     take(to.tris3d, from.tris3d);
     take(to.inkStrokes, from.inkStrokes);
     take(to.inkHidden, from.inkHidden);

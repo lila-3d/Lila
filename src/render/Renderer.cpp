@@ -7282,8 +7282,8 @@ struct Renderer::Impl
         // One buffer per frame: lines, linesOnTop, tris3d, overlay and linesXray share the GpuLineVertex stride, overlayTris follow.
         const std::vector<LineVertex>* lineSets[] = {&s.lines, &s.linesOnTop, &s.tris3d, &s.overlay, &s.linesXray, &s.selectedEdges, &s.seamLines,
                                                      &s.symmetryLines, &s.highlightEdges, &s.curveHalo, &s.curveLines, &s.curveHaloBold, &s.curveLinesBold,
-                                                     &s.inkStrokes, &s.inkHidden};
-        constexpr int kInkStrokeSet = 13;
+                                                     &s.jointAxes, &s.inkStrokes, &s.inkHidden};
+        constexpr int kJointAxesSet = 13, kInkStrokeSet = 14;
         constexpr int kLineSets = int(std::size(lineSets));
         // Debug drawing follows the fixed sets: each line batch, then its triangles.
         const size_t debugBatches = s.debugLines ? s.debugLines->size() : 0;
@@ -7941,7 +7941,9 @@ struct Renderer::Impl
         };
         const Biased biased[] = {{linesOnTopPipeline, 9, s.curveHaloWidth},     {linesOnTopPipeline, 10, s.curveWidth},
                                  {linesOnTopPipeline, 11, s.curveHaloBoldWidth}, {linesOnTopPipeline, 12, s.curveBoldWidth},
-                                 {linesOnTopPipeline, 1, 1.0f}, {linesOnTopPipeline, 8, s.highlightEdgeWidth}, {linesOnTopPipeline, 6, s.seamLineWidth},
+                                 {linesOnTopPipeline, 1, 1.0f},
+                                 {s.jointAxesXray ? VK_NULL_HANDLE : linesOnTopPipeline, kJointAxesSet, s.jointAxisWidth},
+                                 {linesOnTopPipeline, 8, s.highlightEdgeWidth}, {linesOnTopPipeline, 6, s.seamLineWidth},
                                  {linesOnTopPipeline, 7, s.symmetryLineWidth}, {linesOnTopPipeline, 5, s.selectedEdgeWidth},
                                  {tris3dPipeline, 2, 0.0f}};
         drawPoints(cmd, f, s, vpF, v.extent.height);
@@ -7996,6 +7998,16 @@ struct Renderer::Impl
             VkDeviceSize offset = 0;
             vkCmdBindVertexBuffers(cmd, 0, 1, &f.lines, &offset);
             vkCmdDraw(cmd, lineCount[4], 1, lineFirst[4], 0);
+        }
+        if (linesOk && linesOverPipeline && s.jointAxesXray && lineCount[kJointAxesSet])
+        {
+            const LinesPush lp{vpF, glm::vec4(1.0f, 0.0f, 0.0f, 0.0f)};
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, linesOverPipeline);
+            vkCmdSetLineWidth(cmd, lineWidth(s.jointAxisWidth));
+            vkCmdPushConstants(cmd, linesLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lp), &lp);
+            VkDeviceSize offset = 0;
+            vkCmdBindVertexBuffers(cmd, 0, 1, &f.lines, &offset);
+            vkCmdDraw(cmd, lineCount[kJointAxesSet], 1, lineFirst[kJointAxesSet], 0);
         }
         drawDebugLines(true);
 

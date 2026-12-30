@@ -16,12 +16,17 @@
 #include "ui/FileDialog.h"
 #include "ui/ViewportToast.h"
 #include "ui/AnimProxyUi.h"
+#include "ui/Controls.h"
 #include "ui/CursorBadges.h"
 #include "ui/DominantInfluenceUi.h"
 #include "ui/Isolate.h"
+#include "ui/LocateFlash.h"
+#include "ui/OptionBox.h"
 #include "ui/RigHandles.h"
 #include "ui/SoftNetDraw.h"
 #include "ui/SpacesUi.h"
+#include "ui/SpinScrub.h"
+#include "ui/UiCommon.h"
 #include "ui/ViewportDisplay.h"
 #include "ui/ViewportHooks.h"
 #include "ui/ViewportTool.h"
@@ -31,7 +36,13 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QColor>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QPointer>
 #include <QTimer>
+#include <QVBoxLayout>
 
 #include <algorithm>
 #include <array>
@@ -58,6 +69,10 @@ using scene::NodeId;
 
 /** Draws every joint's local axes. */
 constexpr const char* kJointAxes = "/rig/jointAxes";
+/** Their length in joint radii, and their width in pixels. */
+constexpr const char* kJointAxisLength = "/rig/jointAxisLength";
+constexpr const char* kJointAxisWidth = "/rig/jointAxisWidth";
+constexpr double kDefaultAxisLength = 2.5, kDefaultAxisWidth = 2.0;
 
 double displayScale() { return PrefStore::get().value<double>("general", "/rig/jointDisplayScale", 1.0); }
 
@@ -206,7 +221,7 @@ std::vector<NodeId> childJoints(scene::Graph& g, NodeId id, const ViewInfo& view
     return out;
 }
 
-void drawJoints(render::FrameState& s, OverlayPainter&, const ViewInfo& view)
+void drawJoints(render::FrameState& s, OverlayPainter& painter, const ViewInfo& view)
 {
     LILA_ZONE();
 
@@ -262,6 +277,9 @@ void drawJoints(render::FrameState& s, OverlayPainter&, const ViewInfo& view)
     };
 
     const bool showAxes = PrefStore::get().value<bool>("general", kJointAxes, false);
+    const double axisLength = PrefStore::get().value<double>("general", kJointAxisLength, kDefaultAxisLength);
+    s.jointAxisWidth = viewportDisplay::hairlineWidth(PrefStore::get().value<double>("general", kJointAxisWidth, kDefaultAxisWidth), painter.dpr());
+    s.jointAxesXray = xray;
     std::array<glm::vec4, 3> axisColors;
     for (int i = 0; i < 3; ++i)
     {
@@ -286,10 +304,47 @@ void drawJoints(render::FrameState& s, OverlayPainter&, const ViewInfo& view)
         }
         if (showAxes)
             for (int i = 0; i < 3; ++i)
-                addLine(out, p, p + axes[i] * r * 2.5, axisColors[i]);
+                addLine(s.jointAxes, p, p + axes[i] * r * axisLength, axisColors[i]);
         for (NodeId c : childJoints(g, st.id, view))
             addBone(out, p, glm::dvec3(g.node(c)->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3]), r, boneColor(st, c));
     }
+}
+
+void openJointAxesOptions()
+{
+    static QPointer<QDialog> dialog;
+    if (!dialog)
+    {
+        dialog = new QDialog(mainWindow());
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle("Joint Axes Options");
+        auto* layout = new QVBoxLayout(dialog);
+        auto* form = new QFormLayout;
+        auto field = [&](const char* label, const char* key, double fallback, double lo, double hi, double step, const QString& unit, const char* tip) {
+            QDoubleSpinBox* box = controls::valueField(lo, hi, 1, unit, dialog);
+            box->setObjectName(key);
+            box->setSingleStep(step);
+            box->setToolTip(tip);
+            setSpinDefault(box, fallback);
+            box->setValue(PrefStore::get().value<double>("general", key, fallback));
+            QObject::connect(box, &QDoubleSpinBox::valueChanged, dialog, [key](double v) {
+                PrefStore::get().set("general", key, v);
+                PrefStore::get().set("general", kJointAxes, true);
+                viewportTools::requestRedraw();
+            });
+            form->addRow(label, box);
+        };
+        field("Length", kJointAxisLength, kDefaultAxisLength, 0.1, 100.0, 0.1, QString(QChar(0x00D7)), "Times the joint's drawn radius.");
+        field("Thickness", kJointAxisWidth, kDefaultAxisWidth, 1.0, 10.0, 0.5, "px", "Width of the axis lines on screen.");
+        layout->addLayout(form);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+        QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::close);
+        layout->addWidget(buttons);
+    }
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+    flashLocate(dialog);
 }
 
 /** A handle inside a rig element's IK chain: the chain's own controller is what gets drawn and picked instead. */
@@ -872,6 +927,7 @@ void registerRigActions()
         axes->checked = [] { return PrefStore::get().value<bool>("general", kJointAxes, false); };
         axes->keywords = {"local rotation axis", "local rotation axes", "orientation", "LRA"};
     }
+    optionBox::addCustom("rig.jointAxes", openJointAxesOptions);
 }
 } // namespace
 
