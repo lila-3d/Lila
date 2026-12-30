@@ -3045,7 +3045,7 @@ def drivenChannels(*objects: Any) -> Any:
         objects: nodes or plugs?
     """
 
-def duplicate(*objects: Any, name: str | None = None, count: int | None = None, translate: Sequence[float] | None = None, rotate: Sequence[float] | None = None, scale: Sequence[float] | None = None, pivot: str | None = None, pivotPoint: Sequence[float] | None = None, space: str | None = None, mode: str | None = None, group: bool | None = None, n: str | None = None, c: int | None = None, t: Sequence[float] | None = None, r: Sequence[float] | None = None, s: Sequence[float] | None = None, m: str | None = None, g: bool | None = None) -> Any:
+def duplicate(*objects: Any, name: str | None = None, count: int | None = None, translate: Sequence[float] | None = None, rotate: Sequence[float] | None = None, scale: Sequence[float] | None = None, pivot: str | None = None, pivotPoint: Sequence[float] | None = None, space: str | None = None, mode: str | None = None, connections: str | None = None, links: str | None = None, group: bool | None = None, n: str | None = None, c: int | None = None, t: Sequence[float] | None = None, r: Sequence[float] | None = None, s: Sequence[float] | None = None, m: str | None = None, g: bool | None = None) -> Any:
     """Duplicate objects with their children, keeping each mesh's generator and modifier stack live. Returns the new top-level names.
 
     Use count to make a run of copies. Copy i gets the translate/rotate/scale step applied i times about the pivot, so you can make a row, a ring or a spiral in one call. Mode instance shares the mesh (edits to one change all). Mode reference shares the base mesh but gives each copy its own modifier stack.
@@ -3061,6 +3061,8 @@ def duplicate(*objects: Any, name: str | None = None, count: int | None = None, 
         pivotPoint: World point rotated and scaled about when pivot is point, cm. Default [0.0, 0.0, 0.0].
         space: Axes the step is measured along: the world's or each object's own. One of 'world', 'object'. Default 'world'.
         mode: What a duplicated mesh shares with its source. With copy it shares nothing. With instance it shares the mesh and its modifier stack, so the copies look the same and export as one mesh. With reference it shares only the base mesh and has its own modifier stack (same shape, a different bevel). Component edits on a shared mesh reach every copy. Short form m. One of 'copy', 'instance', 'reference'. Default 'copy'.
+        connections: What happens to keys and other connections. With copy the copy gets keys of its own, and a constraint, expression or driven key leaves its current value. With share it is driven by the same keys, constraints and expressions as its source. With none it keeps the current values and nothing drives it. One of 'copy', 'share', 'none'. Default 'copy'.
+        links: Where a link between two objects duplicated together goes, such as a sweep and its path curve. With copies the copied sweep follows the copied curve. With originals it follows the curve its source follows. One of 'copies', 'originals'. Default 'copies'.
         group: Put the copies under a new group. Short form g. Default False.
 
     Examples:
