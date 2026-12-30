@@ -90,7 +90,5 @@ inline constexpr const char* kSettleOnTransformPref = "/modeling/settleOnTransfo
 LILA_UI_API void install();
 /** Picking a tool settles the last op when its pref is on: the popup closes and a live extrude ends, dropping its handles. */
 LILA_UI_API void settle(bool transformTool);
-/** An options window for the command closed: pops the editor up when the last op is that command's and still adjustable. */
-LILA_UI_API void optionsClosed(const std::string& command);
 } // namespace adjustLastOp
 } // namespace lila::ui

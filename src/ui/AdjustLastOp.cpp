@@ -5,7 +5,6 @@
 #include "core/Log.h"
 #include "core/PrefStore.h"
 #include "scene/Components.h"
-#include "ui/OptionBox.h"
 #include "scene/Graph.h"
 #include "scene/LastOp.h"
 #include "ui/Actions.h"
@@ -553,14 +552,6 @@ void settle(bool transformTool)
         lo::clear();
 }
 
-void optionsClosed(const std::string& command)
-{
-    const lo::Op* op = lo::current();
-    if (op && op->command == command && lo::reachable() && PrefStore::get().value<bool>("general", kEnabledPref, true) &&
-        (!lo::editableFlags(command).empty() || !lo::modifierEquivalent(command).empty()))
-        showPopup();
-}
-
 void install()
 {
     lo::install();
@@ -569,8 +560,7 @@ void install()
         {
             const std::string& command = lo::current()->command;
             bool worthShowing = !lo::editableFlags(command).empty() || !lo::modifierEquivalent(command).empty();
-            // An open options window for the command already shows these fields; the popup follows once it closes.
-            if (PrefStore::get().value<bool>("general", kEnabledPref, true) && worthShowing && !optionBox::isOpenFor(command))
+            if (PrefStore::get().value<bool>("general", kEnabledPref, true) && worthShowing)
                 showPopup();
             else
                 hidePopup();

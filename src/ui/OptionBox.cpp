@@ -13,7 +13,6 @@
 #include "core/PrefStore.h"
 #include "core/Workspace.h"
 #include "ui/Actions.h"
-#include "ui/AdjustLastOp.h"
 #include "ui/CommandPreview.h"
 #include "ui/Controls.h"
 #include "ui/LocateFlash.h"
@@ -309,19 +308,6 @@ public:
 
         body->adjustSize();
         resize(std::max(420, body->sizeHint().width() + 40), std::min(720, body->sizeHint().height() + 140));
-    }
-
-    const std::string& command() const { return mCommand; }
-
-    void hideEvent(QHideEvent* e) override
-    {
-        QDialog::hideEvent(e);
-        // After this event, when the window no longer counts as open.
-        if (!mEmbedded && !e->spontaneous())
-            QTimer::singleShot(0, qApp, [command = mCommand] {
-                if (!optionBox::isOpenFor(command))
-                    adjustLastOp::optionsClosed(command);
-            });
     }
 
     ~OptionsDialog() override
@@ -1076,11 +1062,6 @@ bool shiftOpens(const std::string& command, const nlohmann::json& call, const st
     if (!(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier))
         return false;
     return openCommand(title.empty() ? titleFor(command, call) : title, command, call);
-}
-
-bool isOpenFor(const std::string& command)
-{
-    return std::ranges::any_of(dialogs(), [&](const auto& d) { return d.second && d.second->isVisible() && d.second->command() == command; });
 }
 
 bool openCommand(const std::string& title, const std::string& command, const nlohmann::json& call)
