@@ -448,26 +448,33 @@ void registerJointCommands()
             std::stable_sort(list.begin(), list.end(), [&](NodeId x, NodeId y) { return depthOf(g, x) < depthOf(g, y); });
             std::unordered_set<NodeId> oriented(list.begin(), list.end());
 
+            // Read before any joint turns: turning one swings everything below it until its own turn comes.
+            g.evaluate();
+            std::unordered_map<NodeId, glm::dmat4> placed;
+            for (NodeId id : list)
+            {
+                placed.emplace(id, worldOf(*g.node(id)));
+                for (NodeId c : g.children(id))
+                    placed.emplace(c, worldOf(*g.node(c)));
+            }
+
             json out = json::array();
             for (NodeId id : list)
             {
                 g.evaluate();
                 Node* j = g.node(id);
-                std::vector<std::pair<NodeId, glm::dmat4>> kids;
-                for (NodeId c : g.children(id))
-                    kids.push_back({c, worldOf(*g.node(c))});
-
                 glm::dmat3 local(1.0);
                 std::vector<NodeId> cj = jointChildren(g, id);
-                glm::dvec3 aim = cj.empty() ? glm::dvec3(0.0) : positionOf(*g.node(cj[0])) - positionOf(*j);
+                glm::dvec3 aim = cj.empty() ? glm::dvec3(0.0) : glm::dvec3(placed.at(cj[0])[3] - placed.at(id)[3]);
                 if (glm::length(aim) > 1e-9)
                     local = localRotation(*j, rig::aimFrame(primary, secondary, aim, worldUp));
                 setOrientation(g, id, local);
 
                 g.evaluate();
                 glm::dmat4 inv = glm::inverse(worldOf(*g.node(id)));
-                for (auto& [c, world] : kids)
+                for (NodeId c : g.children(id))
                 {
+                    const glm::dmat4& world = placed.at(c);
                     // Joints oriented later only need their position kept; their rotation is about to be replaced.
                     if (oriented.contains(c))
                         g.setValue({c, Transform::kTranslate}, clean(glm::dvec3(inv * world[3])));

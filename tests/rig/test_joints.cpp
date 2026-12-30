@@ -101,6 +101,20 @@ TEST_CASE("mirrorJoints swaps names and sides and reflects positions")
     CHECK(rig::mirrorName("spine_01", "_l", "_r") == "spine_01");
 }
 
+TEST_CASE("orientJoint keeps every joint of a bent chain in place")
+{
+    run("newScene");
+    const std::vector<glm::dvec3> at = {{0, 0, 0}, {-2, 20, 0}, {1, 41, 0}, {8, 50, 3}, {9, 60, 7}};
+    std::vector<std::string> chain;
+    for (const glm::dvec3& p : at)
+        chain.push_back(run("joint", {{"position", v3(p.x, p.y, p.z)}}));
+    run("orientJoint", {{"args", {chain[0]}}});
+    for (size_t i = 0; i < at.size(); ++i)
+        checkNear(pos(chain[i]), at[i]);
+    for (size_t i = 0; i + 1 < at.size(); ++i)
+        checkNear(glm::normalize(glm::dvec3(world(chain[i])[0])), glm::normalize(at[i + 1] - at[i]));
+}
+
 TEST_CASE("mirrorJoints mirrors every selected joint")
 {
     run("newScene");
