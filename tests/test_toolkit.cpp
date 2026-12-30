@@ -473,6 +473,16 @@ TEST_CASE("separate cuts along the selected components")
     CHECK(run("polySeparate").size() == 2);
     run("undo");
 
+    run("selectComponents", {{"args", {plane}}, {"faces", {0, 15}}});
+    made = run("polySeparate", {{"keepOriginal", true}});
+    REQUIRE(made.size() == 2);
+    CHECK(faces(made[0]) == 1);
+    CHECK(faces(plane) == 16);
+    run("undo");
+    made = run("polySeparate", {{"args", {plane}}, {"keepOriginal", true}});
+    CHECK(made.empty());
+    CHECK(faces(plane) == 16);
+
     // A cut that stops short leaves the mesh alone.
     run("selectComponents", {{"args", {plane}}, {"edges", json::array({line[0], line[1]})}});
     CHECK_THROWS(run("polySeparate"));

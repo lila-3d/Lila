@@ -109,7 +109,7 @@ Node* addPart(Graph& g, const Node& source, geo::Mesh mesh)
 }
 
 /** Cuts the parts the component selection outlines into new objects. Faces outside them stay in the original object. */
-json separateSelection(Graph& g, ComponentMode from, const std::map<NodeId, Ids>& selected)
+json separateSelection(Graph& g, ComponentMode from, const std::map<NodeId, Ids>& selected, bool keepOriginal)
 {
     json out = json::array();
     std::vector<NodeId> made;
@@ -142,6 +142,8 @@ json separateSelection(Graph& g, ComponentMode from, const std::map<NodeId, Ids>
             gone.insert(gone.end(), faces.begin(), faces.end());
         }
         isolation::inherit(std::vector<NodeId>(made.begin() + std::ptrdiff_t(first), made.end()), {node});
+        if (keepOriginal)
+            continue;
         if (gone.size() == size_t(cage->numFaces()))
         {
             g.deleteNode(node);
@@ -409,9 +411,11 @@ void registerMeshEditMeshOpsCommands()
         .name = "polySeparate",
         .doc = "Split meshes into objects. With edges selected, cuts along them; with vertices, along the edges between them; with "
                "faces, cuts out each connected patch. Parts the selection doesn't cut out stay in the original object. With "
-               "nothing selected on the meshes, or with objects named, one object per connected part. Returns the new names.",
+               "nothing selected on the meshes, or with objects named, one object per connected part. keepOriginal leaves the original "
+               "mesh as it was. Returns the new names.",
         .positionalDoc = "objects",
-        .flags = {{"components", "", T::Bool, true, "Cut along the selected edges, vertices or faces. Off splits whole meshes into their connected parts."}},
+        .flags = {{"components", "", T::Bool, true, "Cut along the selected edges, vertices or faces. Off splits whole meshes into their connected parts."},
+                  {"keepOriginal", "", T::Bool, false, "Leave the original mesh as it is and make the new objects from copies of its faces."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             const K mode = components::mode();
@@ -423,7 +427,7 @@ void registerMeshEditMeshOpsCommands()
                     if (Node* n = g.node(node); n && n->type().isA("mesh") && !ids.empty() && modifiers::cage(g, node))
                         selected[node] = ids;
                 if (!selected.empty())
-                    return separateSelection(g, mode, selected);
+                    return separateSelection(g, mode, selected, a.get<bool>("keepOriginal"));
             }
             json out = json::array();
             std::vector<NodeId> made;
@@ -441,7 +445,8 @@ void registerMeshEditMeshOpsCommands()
                     made.push_back(part->id());
                 }
                 isolation::inherit(std::vector<NodeId>(made.end() - std::ptrdiff_t(parts.size()), made.end()), {n.id()});
-                g.deleteNode(n.id());
+                if (!a.get<bool>("keepOriginal"))
+                    g.deleteNode(n.id());
             }
             g.select(made);
             return out;

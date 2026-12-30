@@ -324,7 +324,7 @@ void registerMeshEditCommands()
         bridge.docs = "bridge";
         opt::setOverride("polyBridge", std::move(bridge));
         opt::Override separate;
-        separate.labels = {{"components", "Cut Along Selection"}};
+        separate.labels = {{"components", "Cut Along Selection"}, {"keepOriginal", "Keep Original"}};
         opt::setOverride("polySeparate", std::move(separate));
     }
     // Recording the last op is what makes these adjustable, in any host and not only once the UI installs it.
