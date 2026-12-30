@@ -200,7 +200,7 @@ def addModifier(*objects: Any, kind: str | None = None, params: Any | None = Non
     - proxyNormals: Proxy Normals: shading normals from a soft stand-in for the mesh (its blurred hull, a sphere, a capsule or another mesh), so stylized hair, faces and foliage shade as one simple volume. Live: follows the mesh and the source.
     - solidify: Gives a surface thickness: an inner shell offset along the normals, joined to the outer one at open borders. Use it to turn planes and open shells into solid panels.
     - splitRings: Subdivides one way as a live modifier. It adds loops across the rings of the edges or faces selected when it was added, curved to the surface. Without a selection it splits the whole mesh.
-    - subdivision: Smooths the mesh with Catmull-Clark subdivision. Use it to turn a low-poly cage into a smooth high-poly surface.
+    - subdivision: Smooths the mesh with Catmull-Clark subdivision. Use it to turn a low-poly cage into a smooth high-poly surface, or turn Smooth off to only add faces.
     - surfaceFlow: Flows the mesh onto a surface (FlowAlongSrf): its XZ footprint maps onto the surface's UV rectangle, or a rectangular patch of quads, and its height follows the surface normal. Editing or moving the surface updates it.
     - transferAttributes: Live Transfer Attributes. It copies UVs, normals, color sets, positions or named layers from a source mesh. Editing or moving the source updates this mesh without baking. Apply bakes the result.
     - triangulate: Splits every face into triangles. Use it to see, or lock in, the triangulation an engine will get.
@@ -8318,14 +8318,15 @@ def polyStraighten(spacing: str | None = None, fitLine: bool | None = None, stre
         strength: How far toward the shape, 0 to 1. Soft selection fades it further. Default 1.0.
     """
 
-def polySubdivide(*objects: Any, levels: int | None = None, smooth: bool | None = None, wholeMesh: bool | None = None, keepHardEdges: bool | None = None, uvs: str | None = None, uvCorners: str | None = None) -> Any:
-    """Split the selected faces into quads, or Catmull-Clark subdivide whole meshes (crease-aware) when objects are given or no faces are selected. Selected faces keep the shape of the surface unless smooth is on, and the faces beside them gain points along the shared edges.
+def polySubdivide(*objects: Any, levels: int | None = None, smooth: bool | None = None, wholeMesh: bool | None = None, smoothMesh: bool | None = None, keepHardEdges: bool | None = None, uvs: str | None = None, uvCorners: str | None = None) -> Any:
+    """Split the selected faces into quads, or subdivide whole meshes when objects are given or no faces are selected. Whole meshes are smoothed with Catmull-Clark (crease-aware) unless smoothMesh is off. Selected faces keep the shape of the surface unless smooth is on, and the faces beside them gain points along the shared edges.
 
     Args:
         objects: objects.
         levels: Subdivision levels. Default 1.
         smooth: Selected faces: round the surface inside the selection. Its border stays in place. Default False.
         wholeMesh: Subdivide the whole mesh even when faces are selected. Default False.
+        smoothMesh: Whole meshes: round the surface. Off splits every face and keeps the mesh's shape, uvs and hard edges. Default True.
         keepHardEdges: Keep normals split along hard edges. Off smooths the shading across them. Default False.
         uvs: Island interior uvs: fitSurface spreads them evenly over the smoothed surface. blend smooths them like the points. One of 'fitSurface', 'blend'. Default 'fitSurface'.
         uvCorners: Island corner uvs: keep or smooth. One of 'keep', 'smooth'. Default 'keep'.
