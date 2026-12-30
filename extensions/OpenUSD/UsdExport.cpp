@@ -5,6 +5,7 @@
 
 #include <lila/Anim.h>
 #include <lila/Command.h>
+#include <lila/Curves.h>
 #include <lila/Deformer.h>
 #include <lila/LightingChannels.h>
 #include <lila/Lights.h>
@@ -984,6 +985,29 @@ void Writer::writeCurves(size_t i, const SdfPath& at)
     }
     VtVec3fArray points;
     VtIntArray counts;
+
+    const scene::Node& node = *g.node(snap.nodes[i].source);
+    const bool groom = curve::showsGroom(node);
+    const double plainWidth = curve::strandWidth(node);
+    const bool ownWidths = std::ranges::any_of(splines, [&](const curve::Spline& s) { return curve::pointWidths(s, groom) != nullptr; });
+    VtFloatArray widths;
+    auto addWidth = [&](double w) { widths.push_back(float(w / axes.cmPerUnit)); };
+    auto writeDisplay = [&](UsdGeomCurves curves, const TfToken& perPoint) {
+        if (ownWidths)
+        {
+            curves.CreateWidthsAttr().Set(widths);
+            curves.SetWidthsInterpolation(perPoint);
+        }
+        else if (plainWidth != curve::kDefaultStrandWidth)
+        {
+            curves.CreateWidthsAttr().Set(VtFloatArray(1, float(plainWidth / axes.cmPerUnit)));
+            curves.SetWidthsInterpolation(UsdGeomTokens->constant);
+        }
+        if (const glm::dvec3 c = curve::strandColor(node); c != curve::kDefaultStrandColor)
+            curves.CreateDisplayColorAttr().Set(VtVec3fArray(1, vec3f(c)));
+        if (const curve::DisplayAs as = curve::displayAs(node); as != curve::DisplayAs::Auto)
+            setLilaData(curves.GetPrim(), "displayAs", VtValue(int(as)));
+    };
     if (allPoly || allBezier)
     {
         UsdGeomBasisCurves bc = UsdGeomBasisCurves::Define(stage, at);
@@ -994,6 +1018,12 @@ void Writer::writeCurves(size_t i, const SdfPath& at)
         for (curve::Spline s : splines)
         {
             const size_t before = points.size();
+            if (ownWidths)
+            {
+                const std::vector<double>* own = curve::pointWidths(s, groom);
+                for (size_t a = 0; a < s.size(); ++a)
+                    addWidth(own ? (*own)[a] : plainWidth);
+            }
             if (allPoly)
                 for (const glm::dvec3& p : s.points)
                     points.push_back(file(p));
@@ -1014,6 +1044,8 @@ void Writer::writeCurves(size_t i, const SdfPath& at)
         }
         bc.CreatePointsAttr().Set(points);
         bc.CreateCurveVertexCountsAttr().Set(counts);
+        // One width per anchor is a varying value on a Bezier, whose handles are vertices too.
+        writeDisplay(bc, allPoly ? UsdGeomTokens->vertex : UsdGeomTokens->varying);
         VtVec3fArray extent;
         if (UsdGeomPointBased::ComputeExtent(points, &extent))
             bc.CreateExtentAttr().Set(extent);
@@ -1038,6 +1070,15 @@ void Writer::writeCurves(size_t i, const SdfPath& at)
             rational = rational || std::abs(h.w - 1.0) > 1e-12;
         }
         knots.insert(knots.end(), kv.begin(), kv.end());
+        if (ownWidths)
+        {
+            const std::vector<double>* own = curve::pointWidths(src, groom);
+            const double spans = double(curve::spanCount(src));
+            for (size_t a = 0; a < cv.size(); ++a)
+                addWidth(!own ? plainWidth
+                         : src.kind == curve::Kind::Nurbs ? (*own)[a % own->size()]
+                                                         : curve::pointValueAt(src, *own, plainWidth, spans * double(a) / double(std::max<size_t>(1, cv.size() - 1))));
+        }
         counts.push_back(int(cv.size()));
         order.push_back(s.degree + 1);
     }
@@ -1045,6 +1086,7 @@ void Writer::writeCurves(size_t i, const SdfPath& at)
     nc.CreateCurveVertexCountsAttr().Set(counts);
     nc.CreateOrderAttr().Set(order);
     nc.CreateKnotsAttr().Set(VtDoubleArray(knots.begin(), knots.end()));
+    writeDisplay(nc, UsdGeomTokens->vertex);
     if (rational)
         nc.CreatePointWeightsAttr().Set(weights);
     VtVec3fArray extent;
