@@ -35,6 +35,10 @@ public:
     /** Rebuilds or refreshes the fields for the current op. */
     void refresh();
 
+Q_SIGNALS:
+    /** The fields are now another operation's, laid out and shown. */
+    void rebuilt();
+
 protected:
     bool eventFilter(QObject* obj, QEvent* e) override;
 

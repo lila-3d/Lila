@@ -40,6 +40,7 @@
 #include <cmath>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <vector>
 
@@ -61,6 +62,7 @@ LastOpEditor::LastOpEditor(QWidget* parent) : QWidget(parent)
     mTitleRow->addWidget(mTitle, 1);
     root->addLayout(mTitleRow);
     mFields = new QWidget(this);
+    mFields->setObjectName("fields");
     // A drag re-runs the op as one replaced undo step, so the fields' scrubs must leave the undo stack free.
     setScrubsWithoutUndoStep(mFields);
     mFieldsLayout = new QVBoxLayout(mFields);
@@ -237,7 +239,14 @@ void LastOpEditor::rebuild()
     }
     mFieldsLayout->addLayout(grid);
     updateRows();
+    // Qt shows widgets added to a visible parent on a later event, which a slow frame can hold back.
+    if (mFields->isVisible())
+        for (auto& [label, field] : mRows | std::views::values)
+            for (QWidget* w : {label, field})
+                if (w && !w->testAttribute(Qt::WA_WState_ExplicitShowHide))
+                    w->show();
     mLiveCheck->start();
+    Q_EMIT rebuilt();
 }
 
 void LastOpEditor::refresh()
@@ -397,14 +406,14 @@ public:
         // The panel follows its fields: each operation has a different set, and a top-level window only grows by default.
         root->setSizeConstraint(QLayout::SetFixedSize);
         mEditor->setMinimumWidth(190);
+        connect(mEditor, &LastOpEditor::rebuilt, this, &AdjustLastOpPopup::fit);
         qApp->installEventFilter(this);
     }
 
     void popUp()
     {
         mEditor->refresh();
-        adjustSize();
-        place();
+        fit();
         show();
         raise();
     }
@@ -461,6 +470,18 @@ protected:
     }
 
 private:
+    /** Takes the size of the current fields at once. */
+    void fit()
+    {
+        for (QWidget* w = mEditor->findChild<QWidget*>("fields"); w && w != this; w = w->parentWidget())
+            if (QLayout* l = w->layout())
+                l->invalidate();
+        layout()->invalidate();
+        layout()->activate();
+        if (!mDragFrom)
+            place();
+    }
+
     QWidget* activeView() const
     {
         ViewportLayout* layout = parentWidget() ? parentWidget()->findChild<ViewportLayout*>() : nullptr;

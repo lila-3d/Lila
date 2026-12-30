@@ -123,6 +123,22 @@ TEST_CASE("scrubbing an Adjust Last Op field re-runs the op instead of finding t
     CHECK_FALSE(showsText(&editor, "busy"));
 }
 
+TEST_CASE("a visible editor shows the next operation's fields at once")
+{
+    installOnce();
+    ops::execute("newScene", json::object());
+    UndoStack::get().clear();
+    ui::LastOpEditor editor;
+    editor.show();
+    QApplication::processEvents();
+    const std::string cube = ops::execute("polyCube", json::object())[0];
+    ops::execute("selectComponents", {{"args", {cube}}, {"faces", {0}}});
+    ops::execute("polyExtrude", {{"thickness", 20.0}}, CallSource::UI);
+    QLabel* label = labelNamed(&editor, "Thickness");
+    REQUIRE(label);
+    CHECK(label->isVisible());
+}
+
 TEST_CASE("the Subdivide popup shows one Smooth, and the smoothing options only while it is on")
 {
     installOnce();
