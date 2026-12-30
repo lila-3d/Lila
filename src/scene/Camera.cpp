@@ -25,7 +25,7 @@ std::vector<AttrDef> cameraAttrs()
                             .doc = "How the film gate fits the render resolution."};
     at(Camera::kNearClipPlane) = floatAttr("nearClipPlane", "ncp", 0.1, "Near clipping distance, cm.", 1e-3);
     at(Camera::kFarClipPlane) = floatAttr("farClipPlane", "fcp", 10000.0, "Far clipping distance, cm.", 1e-3);
-    at(Camera::kOrthographic) = {.name = "orthographic", .shortName = "o", .type = PlugType::Bool, .defaultValue = false, .flags = kStoredFlags,
+    at(Camera::kOrthographic) = {.name = "orthographic", .shortName = "o", .type = PlugType::Bool, .defaultValue = false, .flags = kStoredFlags | AttrChannelBox,
                                  .doc = "Parallel projection instead of perspective."};
     at(Camera::kOrthographicWidth) = floatAttr("orthographicWidth", "ow", 30.0, "Width of an orthographic view, cm.", 1e-3);
     at(Camera::kLocked) = {.name = "locked", .shortName = "lc", .type = PlugType::Bool, .defaultValue = false, .flags = kStoredFlags,
