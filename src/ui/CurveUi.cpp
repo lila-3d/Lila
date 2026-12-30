@@ -121,7 +121,7 @@ const std::vector<curve::Polyline>& mirrorLinesOf(const scene::Node& n)
     return c.lines;
 }
 
-glm::vec4 srgb(const glm::vec4& c)
+glm::vec4 overlaySrgb(const glm::vec4& c)
 {
     auto enc = [](float v) { return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f; };
     return {enc(c.r), enc(c.g), enc(c.b), c.a};
@@ -130,7 +130,7 @@ glm::vec4 srgb(const glm::vec4& c)
 /** The soft select falloff colour for the overlay painter, which takes sRGB. */
 glm::vec4 softFill(float weight, bool grayscale)
 {
-    return srgb(viewportDisplay::falloffColor(weight, grayscale));
+    return overlaySrgb(viewportDisplay::falloffColor(weight, grayscale));
 }
 
 /** The node is being edited: vertex mode with it selected or holding selected points. */
@@ -268,7 +268,7 @@ const StrandEntry& strandEntry(const scene::Node& n, const scene::PlugValue& v)
     const int64_t mode = n.as<int64_t>(CurveShape::kTessMode), segments = n.as<int64_t>(CurveShape::kTessSegments);
     const double width = curve::strandWidth(n);
     const bool groom = curve::showsGroom(n);
-    const uint32_t color = glm::packUnorm4x8(srgb(glm::vec4(glm::vec3(curve::strandColor(n)), 1.0f)));
+    const uint32_t color = glm::packUnorm4x8(overlaySrgb(glm::vec4(glm::vec3(curve::strandColor(n)), 1.0f)));
     StrandEntry& e = cache[n.id()];
     const bool sameShape = e.cloud && e.data == data && e.mode == mode && e.segments == segments && e.width == width && e.groom == groom;
     if (sameShape && e.cloud->layout->strands.empty())

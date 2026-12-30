@@ -31,7 +31,7 @@ struct SurfaceCholesky::Node
 
 namespace
 {
-using Node = SurfaceCholesky::Node;
+using CholeskyNode = SurfaceCholesky::Node;
 using Sparse = Eigen::SparseMatrix<double>;
 
 /** Patches this small are eliminated as one dense block. */
@@ -61,9 +61,9 @@ struct Split
     /** Which half of which split each unknown went to last. Subtrees share no edges, so each reads only its own marks. */
     std::vector<uint64_t> mark;
 
-    std::unique_ptr<Node> run(int begin, int end, uint64_t path)
+    std::unique_ptr<CholeskyNode> run(int begin, int end, uint64_t path)
     {
-        auto node = std::make_unique<Node>();
+        auto node = std::make_unique<CholeskyNode>();
         node->start = begin;
         node->first = begin;
         node->count = end - begin;
@@ -119,7 +119,7 @@ struct Eliminate
     std::atomic<bool> failed = false;
 
     /** Factors the subtree and returns what it takes off the places below it (lower triangle). */
-    Matrix run(Node& n)
+    Matrix run(CholeskyNode& n)
     {
         Matrix taken[2];
         if (n.halves[0])
@@ -198,7 +198,7 @@ struct Eliminate
 };
 
 /** Solves L y = x down the subtree in place and returns what it takes off the places below it. */
-Matrix forward(const Node& n, Matrix& x)
+Matrix forward(const CholeskyNode& n, Matrix& x)
 {
     const int k = n.count;
     Matrix taken = Matrix::Zero(Eigen::Index(n.below.size()), x.cols());
@@ -233,7 +233,7 @@ Matrix forward(const Node& n, Matrix& x)
 }
 
 /** Solves L^T x = y in place, the later places first. */
-void backward(const Node& n, Matrix& x)
+void backward(const CholeskyNode& n, Matrix& x)
 {
     if (n.count > 0)
     {
