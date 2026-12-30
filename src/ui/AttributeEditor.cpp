@@ -1,4 +1,5 @@
 #include "ui/AttributeEditor.h"
+#include "ui/Animation.h"
 #include "ui/AttrAuthoring.h"
 #include "ui/AttrView.h"
 #include "ui/ArrayTable.h"
@@ -1203,6 +1204,8 @@ AttributeEditor::AttributeEditor(QWidget* parent) : QWidget(parent)
             mRebuild = true;
         scheduleRefresh();
     });
+    // Scrubbing sends no value change for animated attributes.
+    onTimeChanged(this, [this] { scheduleRefresh(); });
     mIssueListener = dx::addListener([this] {
         if (mHadIssues || !dx::issuesOf(mNode).empty())
         {
