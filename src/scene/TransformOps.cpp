@@ -2,6 +2,7 @@
 
 #include "core/Profile.h"
 #include "scene/Graph.h"
+#include "scene/Rig.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -48,6 +49,25 @@ std::vector<NodeId> topLevel(Graph& g, const std::vector<NodeId>& ids)
         bool covered = false;
         for (NodeId p = g.parent(id); p != kNoNode && !covered; p = g.parent(p))
             covered = set.contains(p);
+        if (!covered)
+            out.push_back(id);
+    }
+    return out;
+}
+
+std::vector<NodeId> rotateTargets(Graph& g, const std::vector<NodeId>& ids)
+{
+    const std::unordered_set<NodeId> set(ids.begin(), ids.end());
+    std::vector<NodeId> out;
+    for (NodeId id : ids)
+    {
+        const Node* n = g.node(id);
+        if (!n || !n->type().isA("transform"))
+            continue;
+        const bool joint = rig::isJoint(*n);
+        bool covered = false;
+        for (NodeId p = g.parent(id); p != kNoNode && !covered; p = g.parent(p))
+            covered = set.contains(p) && !(joint && rig::isJoint(*g.node(p)));
         if (!covered)
             out.push_back(id);
     }
@@ -139,7 +159,7 @@ void rotateChannelsBy(Graph& g, const std::vector<NodeId>& ids, const glm::dvec3
 {
     LILA_ZONE();
 
-    for (NodeId id : topLevel(g, ids))
+    for (NodeId id : ids)
         g.setValue({id, Transform::kRotate}, g.keepLocked({id, Transform::kRotate}, v3(g.node(id), Transform::kRotate) + degrees));
 }
 
@@ -148,8 +168,12 @@ void rotateBy(Graph& g, const std::vector<NodeId>& ids, const glm::dquat& rotati
     LILA_ZONE();
 
     g.evaluate();
-    for (NodeId id : topLevel(g, ids))
-        g.setValue({id, Transform::kRotate}, g.keepLocked({id, Transform::kRotate}, rotatedEuler(g, id, rotation, space)));
+    // Every turn is worked out from the pose before any of them, so each joint of a chain adds the same bend.
+    std::vector<glm::dvec3> turned;
+    for (NodeId id : ids)
+        turned.push_back(rotatedEuler(g, id, rotation, space));
+    for (size_t i = 0; i < ids.size(); ++i)
+        g.setValue({ids[i], Transform::kRotate}, g.keepLocked({ids[i], Transform::kRotate}, turned[i]));
 }
 
 void scaleBy(Graph& g, const std::vector<NodeId>& ids, const glm::dvec3& factor)

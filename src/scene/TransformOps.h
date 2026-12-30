@@ -25,6 +25,9 @@ namespace xformops
 /** Drops ids whose ancestor is also in the list, so a selected parent and child move once. */
 LILA_SCENE_API std::vector<NodeId> topLevel(Graph& g, const std::vector<NodeId>& ids);
 
+/** topLevel, plus the joints selected under other selected joints, so a selected chain curls. */
+LILA_SCENE_API std::vector<NodeId> rotateTargets(Graph& g, const std::vector<NodeId>& ids);
+
 /** World position of the rotate pivot. */
 LILA_SCENE_API glm::dvec3 worldPivot(Graph& g, NodeId id);
 

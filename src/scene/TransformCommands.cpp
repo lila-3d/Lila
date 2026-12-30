@@ -165,6 +165,7 @@ void registerTransformCommands()
             {"y", "", T::Float, nullptr, "Local Y rotation, degrees."},
             {"z", "", T::Float, nullptr, "Local Z rotation, degrees."},
             {"space", "", T::String, "world", "'world', 'object' or 'parent' for `by`, or 'gimbal' to add `by` to the rotate channels."},
+            {"topOnly", "", T::Bool, false, "With `by`, turn only the topmost of nested joints. Off, every joint turns, so a chain curls."},
         },
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -188,6 +189,7 @@ void registerTransformCommands()
             auto ids = transformsOf(a, "rotate");
             if (!a.has("to") && !a.has("by"))
                 throw CommandError("rotate: give by=, to= or x=, y=, z=");
+            const std::vector<NodeId> turning = a.get<bool>("topOnly") ? xformops::topLevel(g, ids) : xformops::rotateTargets(g, ids);
             rigel::poseControllers(g, ids, [&] {
                 if (a.has("to"))
                 {
@@ -195,12 +197,19 @@ void registerTransformCommands()
                         g.setValue({id, Transform::kRotate}, g.keepLocked({id, Transform::kRotate}, vec3(a.flags["to"])));
                 }
                 else if (a.get<std::string>("space", "world") == "gimbal")
-                    xformops::rotateChannelsBy(g, ids, vec3(a.flags["by"]));
+                    xformops::rotateChannelsBy(g, turning, vec3(a.flags["by"]));
                 else
-                    xformops::rotateBy(g, ids, eulerQuat(vec3(a.flags["by"])), spaceArg(a));
+                    xformops::rotateBy(g, turning, eulerQuat(vec3(a.flags["by"])), spaceArg(a));
             });
             return nullptr;
         },
+        .version = 2,
+        // Version 1 turned only the topmost of nested joints.
+        .upgraders = {[](json call) {
+            if (call.contains("by"))
+                call["topOnly"] = true;
+            return call;
+        }},
     });
 
     ops::registerCommand({

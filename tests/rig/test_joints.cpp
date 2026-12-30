@@ -115,6 +115,35 @@ TEST_CASE("orientJoint keeps every joint of a bent chain in place")
         checkNear(glm::normalize(glm::dvec3(world(chain[i])[0])), glm::normalize(at[i + 1] - at[i]));
 }
 
+TEST_CASE("rotate turns every selected joint of a chain by the same bend")
+{
+    run("newScene");
+    std::vector<std::string> chain;
+    for (double x : {0.0, 10.0, 20.0, 30.0})
+        chain.push_back(run("joint", {{"position", v3(x, 0, 0)}}));
+    const json three = {chain[0], chain[1], chain[2]};
+    run("rotate", {{"args", three}, {"by", v3(0, 0, 30)}});
+    for (int i = 0; i < 3; ++i)
+        checkNear(node(chain[i]).as<glm::dvec3>(Transform::kRotate), {0, 0, 30});
+    // Each bone leans 30 degrees more than the one before.
+    for (int i = 0; i < 3; ++i)
+    {
+        const double a = glm::radians(30.0 * (i + 1));
+        checkNear(glm::normalize(pos(chain[i + 1]) - pos(chain[i])), {std::cos(a), std::sin(a), 0});
+    }
+    run("undo");
+
+    run("rotate", {{"args", three}, {"by", v3(0, 0, 30)}, {"topOnly", true}});
+    checkNear(node(chain[0]).as<glm::dvec3>(Transform::kRotate), {0, 0, 30});
+    checkNear(node(chain[1]).as<glm::dvec3>(Transform::kRotate), {0, 0, 0});
+    run("undo");
+
+    // A joint under a selected group turns with the group.
+    const std::string grp = run("group", {{"args", {chain[0]}}});
+    run("rotate", {{"args", {grp, graph().node(graph().children(node(grp).id())[0])->path()}}, {"by", v3(0, 0, 30)}});
+    checkNear(graph().node(graph().children(node(grp).id())[0])->as<glm::dvec3>(Transform::kRotate), {0, 0, 0});
+}
+
 TEST_CASE("mirrorJoints mirrors every selected joint")
 {
     run("newScene");

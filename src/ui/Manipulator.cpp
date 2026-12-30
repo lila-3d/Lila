@@ -447,7 +447,8 @@ void Manipulator::refresh()
         gLastComponentManip.emplace(mPivot, mFrame);
         return;
     }
-    mTargets = scene::xformops::topLevel(g, g.selection());
+    mTargets = effectiveTool() == Tool::Rotate && !tools::pivotEdit() ? scene::xformops::rotateTargets(g, g.selection())
+                                                                      : scene::xformops::topLevel(g, g.selection());
     // Maya puts the manipulator on the last selected object.
     for (auto it = g.selection().rbegin(); it != g.selection().rend(); ++it)
         if (scene::Node* n = g.node(*it); n && n->type().isA("transform"))
