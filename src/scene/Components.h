@@ -7,10 +7,17 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
+
+namespace lila::geo
+{
+class MeshBvh;
+}
 
 namespace lila::scene
 {
@@ -187,6 +194,24 @@ LILA_SCENE_API void transformSelectedComponents(const char* label, const glm::dm
 using SurfaceProjector = std::function<glm::dvec3(const glm::dvec3& world)>;
 /** transformSelectedComponents with each moved point then placed by onto (soft selection blends toward it), as one undo step. */
 LILA_SCENE_API void transformSelectedComponentsOnto(const char* label, const glm::dmat4& worldXform, const SurfaceProjector& onto);
+/** What holds moved components: nothing, each point's own edges, or the surface as it was before the move. */
+enum class MoveConstraint
+{
+    None,
+    Edge,
+    Surface,
+};
+/** "edge" or "surface"; None for anything else. */
+LILA_SCENE_API MoveConstraint moveConstraint(std::string_view name);
+/** The surfaces a drag's repeated constrained moves start from, built by the first one. */
+using MoveSurfaces = std::vector<std::shared_ptr<const geo::MeshBvh>>;
+/**
+ * Moves the selected components' points by a world offset held to the constraint, with symmetry and soft selection, as one
+ * undo step. On edges each point follows its edge most along the offset, up to that edge's end, choosing edges that leave the
+ * selection first, and covers the offset's distance along the offset's own direction, so a loop stays level. Points without
+ * faces (curves) move freely.
+ */
+LILA_SCENE_API void moveSelectedComponentsAlong(const char* label, const glm::dvec3& by, MoveConstraint along, MoveSurfaces* surfaces = nullptr);
 /** Closest points on the evaluated surfaces of the given meshes, each BVH built once; returns the point unchanged when none has faces. */
 LILA_SCENE_API SurfaceProjector closestOnMeshes(const std::vector<NodeId>& meshes);
 

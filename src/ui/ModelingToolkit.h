@@ -45,6 +45,7 @@ private:
 
     QTimer* mRefresh = nullptr;
     QComboBox* mMoveAxis = nullptr;
+    QComboBox* mConstrain = nullptr;
     QWidget* mCustomAxis = nullptr;
     std::vector<QDoubleSpinBox*> mCustomAngles;
     std::vector<QToolButton*> mButtons;

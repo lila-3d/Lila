@@ -2,6 +2,7 @@
 
 #include "core/Export.h"
 
+#include "scene/Components.h"
 #include "scene/Plug.h"
 #include "scene/TransformOps.h"
 #include "ui/ExtrudeHandles.h"
@@ -56,6 +57,9 @@ public:
     static void pinComponentPivot();
     static void resetComponentPivot();
     static bool componentPivotPinned();
+    /** Pref (general): what component moves are held to, "off", "edge" or "surface". */
+    static constexpr const char* kConstraintPref = "/manipulator/moveConstraint";
+    static scene::MoveConstraint moveConstraint();
 
     void setView(const ViewInfo& v) override { mView = v; }
     bool supports(std::string_view mode) const override;
@@ -142,6 +146,9 @@ private:
         /** Set while a snap surface is designated: moved points (components) or the pivot (objects) land on it. */
         std::function<glm::dvec3(const glm::dvec3&)> conform;
         std::vector<scene::NodeId> conformTo;
+        /** The Move settings' Constrain, on component moves. */
+        scene::MoveConstraint constraint = scene::MoveConstraint::None;
+        scene::MoveSurfaces constraintSurfaces;
         /** Per saved object: the world rotation that turns its up axis to the surface normal, when aligning. */
         std::vector<glm::dquat> alignRotations;
         /** An extension's snapping for the dragged objects (tools::selectionSnap), taken at the press. */

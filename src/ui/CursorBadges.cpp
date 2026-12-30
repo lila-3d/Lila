@@ -240,6 +240,15 @@ void registerDefaults()
              return m && m->surfaceSlideDrag();
          },
          "Sliding along the surface under the cursor", {}, "Ctrl+MMB"});
+    auto constrained = [](scene::MoveConstraint c) {
+        return [c](const ViewportState&) {
+            return tools::current() == Tool::Move && scene::components::mode() != scene::ComponentMode::Object && Manipulator::moveConstraint() == c;
+        };
+    };
+    add({"manipulator.constrainEdge", "arrows-left-right", constrained(scene::MoveConstraint::Edge), "Moves follow the mesh's edges",
+         {"manip.move.constrainEdge"}});
+    add({"manipulator.constrainSurface", "wave-saw-tool", constrained(scene::MoveConstraint::Surface), "Moves stay on the mesh's surface",
+         {"manip.move.constrainSurface"}});
     add({"snapSurface", "layers-intersect",
          [](const ViewportState&) { return tools::current() == Tool::Move && surfaceSnap::active(); },
          "Moves conform to the snap surface", {"snapSurface.clear"}});

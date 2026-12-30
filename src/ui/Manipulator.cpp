@@ -388,6 +388,11 @@ void Manipulator::resetComponentPivot()
 
 bool Manipulator::componentPivotPinned() { return gComponentPivot && gComponentPivot->pinned; }
 
+scene::MoveConstraint Manipulator::moveConstraint()
+{
+    return scene::moveConstraint(PrefStore::get().value<std::string>("general", kConstraintPref, "off"));
+}
+
 void Manipulator::refresh()
 {
     if (mDrag)
@@ -811,7 +816,9 @@ bool Manipulator::press(QPointF px, Qt::MouseButton button, Qt::KeyboardModifier
     d.tool = tools::current();
     d.axisFromDrag = d.axisPending = axisFromDrag;
     d.ctrlPlane = ctrlPlane && !axisFromDrag && button == Qt::LeftButton;
-    d.alongNormal = alongNormal;
+    if (d.components && d.tool == Tool::Move && !clone && !surfaceSlide)
+        d.constraint = moveConstraint();
+    d.alongNormal = alongNormal && d.constraint == scene::MoveConstraint::None;
     d.surfaceSlide = surfaceSlide;
     if (d.components)
     {
@@ -1414,6 +1421,8 @@ void Manipulator::apply()
         }
         else if (d.alongNormal)
             scene::offsetSelectedComponents("Drag Components", glm::transpose(d.frame) * d.moveDelta);
+        else if (d.constraint != scene::MoveConstraint::None)
+            scene::moveSelectedComponentsAlong("Drag Components", d.moveDelta, d.constraint, &d.constraintSurfaces);
         else if (d.components && d.conform && t == Tool::Move)
             scene::transformSelectedComponentsOnto("Drag Components", componentXform(), d.conform);
         else if (d.components)
@@ -1538,7 +1547,9 @@ void Manipulator::commit()
             else if (t == Tool::Move && glm::length(d.moveDelta) > 1e-9)
             {
                 json args = {{"by", tidyVecJson(d.moveDelta)}};
-                if (d.conform)
+                if (d.constraint != scene::MoveConstraint::None)
+                    args["along"] = d.constraint == scene::MoveConstraint::Edge ? "edge" : "surface";
+                else if (d.conform)
                 {
                     args["onto"] = json::array();
                     for (NodeId id : d.conformTo)
@@ -2016,6 +2027,8 @@ QString Manipulator::readout() const
     }
     if (heldSnap() || tools::incrementSnap(t).enabled || (d.selectionSnap && !(tools::snaps() & SnapRotateHold)))
         text += "  snap";
+    if (d.constraint != scene::MoveConstraint::None)
+        text += d.constraint == scene::MoveConstraint::Edge ? "  along edges" : "  on surface";
     return text;
 }
 

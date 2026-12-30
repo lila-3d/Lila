@@ -881,6 +881,76 @@ void transformSelectedComponentsOnto(const char* label, const glm::dmat4& worldX
     });
 }
 
+MoveConstraint moveConstraint(std::string_view name)
+{
+    return name == "edge" ? MoveConstraint::Edge : name == "surface" ? MoveConstraint::Surface : MoveConstraint::None;
+}
+
+namespace
+{
+/** Where a point ends up when it can only follow one of its edges; see moveSelectedComponentsAlong. */
+glm::dvec3 alongEdge(const geo::Mesh& m, const std::vector<glm::dvec3>& rest, const std::vector<char>& selected, Index p, const glm::dmat3& linear,
+                     const glm::dvec3& by)
+{
+    const double distance = glm::length(by);
+    if (distance < 1e-12)
+        return rest[p];
+    // Edges between moving points shuffle them along their own loop, so they only count where there are no others.
+    bool leaves = false;
+    m.forEachPointEdge(p, [&](Index e) { leaves = leaves || !selected[m.edgeOtherPoint(e, p)]; });
+    Index to = geo::kInvalid;
+    double most = 1e-6, length = 0.0;
+    m.forEachPointEdge(p, [&](Index e) {
+        const Index o = m.edgeOtherPoint(e, p);
+        if (leaves && selected[p] && selected[o])
+            return;
+        const glm::dvec3 edge = linear * (rest[o] - rest[p]);
+        const double len = glm::length(edge);
+        if (const double c = len > 1e-12 ? glm::dot(edge, by) / (len * distance) : 0.0; c > most)
+        {
+            most = c;
+            to = o;
+            length = len;
+        }
+    });
+    if (to == geo::kInvalid)
+        return rest[p];
+    // Level along the offset, except on edges nearly across it, which would run off for a small offset.
+    constexpr double kLevelCos2 = 0.0625;
+    const double travel = distance * most / std::max(most * most, kLevelCos2);
+    return glm::mix(rest[p], rest[to], std::min(1.0, travel / length));
+}
+} // namespace
+
+void moveSelectedComponentsAlong(const char* label, const glm::dvec3& by, MoveConstraint along, MoveSurfaces* surfaces)
+{
+    LILA_ZONE();
+
+    MoveSurfaces own;
+    MoveSurfaces& built = surfaces ? *surfaces : own;
+    size_t next = 0;
+    deformSelectedComponents(label, [&](const geo::Mesh& m, const glm::dmat4& world, ComponentMode kind, const Ids& ids) -> PointTarget {
+        const glm::dmat3 linear(world);
+        const glm::dvec3 local = glm::inverse(linear) * by;
+        if (along == MoveConstraint::None || m.numFaces() == 0)
+            return [local](Index, const glm::dvec3& p) { return p + local; };
+        if (along == MoveConstraint::Surface)
+        {
+            if (next == built.size())
+                built.push_back(std::make_shared<const geo::MeshBvh>(m));
+            return [local, bvh = built[next++]](Index, const glm::dvec3& p) {
+                geo::BvhClosest c;
+                return bvh->closestPoint(p + local, c) ? c.point : p + local;
+            };
+        }
+        auto rest = std::make_shared<std::vector<glm::dvec3>>(m.positions().begin(), m.positions().end());
+        auto selected = std::make_shared<std::vector<char>>(m.pointCapacity(), 0);
+        for (Index p : components::convert(m, kind, ids, ComponentMode::Vertex))
+            (*selected)[p] = 1;
+        return [&m, rest, selected, linear, by](Index p, const glm::dvec3&) { return alongEdge(m, *rest, *selected, p, linear, by); };
+    });
+}
+
 SurfaceProjector closestOnMeshes(const std::vector<NodeId>& meshes)
 {
     LILA_ZONE();
@@ -1002,10 +1072,13 @@ void registerMeshEditTransformCommands()
         .flags = {{"by", "", T::Vec3, nullptr, "Offset, cm."},
                   {"normal", "", T::Float, nullptr, "Distance along the vertex normals, cm."},
                   {"uvn", "", T::Vec3, nullptr, "Distances along each point's own U tangent, V tangent and normal, cm."},
-                  nodeFlag({"onto", "", T::List, nullptr, "Meshes each moved point is then snapped to, at the closest point on their surface."}, "mesh")},
+                  nodeFlag({"onto", "", T::List, nullptr, "Meshes each moved point is then snapped to, at the closest point on their surface."}, "mesh"),
+                  {"along", "", T::String, nullptr, "With by=, hold each point to its own edges, up to the next vertex, or to the surface as it was.", {"edge", "surface"}}},
         .run = [](const Args& a) -> json {
             if (int(a.has("by")) + int(a.has("normal")) + int(a.has("uvn")) != 1)
                 throw CommandError("moveComponents: give one of by=, normal= or uvn=");
+            if (a.has("along") && !a.has("by"))
+                throw CommandError("moveComponents: along= needs by=");
             if (a.has("normal"))
             {
                 offsetSelectedComponents("Move Components", a.get<double>("normal"));
@@ -1014,6 +1087,16 @@ void registerMeshEditTransformCommands()
             if (a.has("uvn"))
             {
                 offsetSelectedComponents("Move Components", vec(a.flags["uvn"]));
+                return nullptr;
+            }
+            if (a.has("along"))
+            {
+                const std::string along = a.get<std::string>("along");
+                if (moveConstraint(along) == MoveConstraint::None)
+                    throw CommandError("moveComponents: along= is edge or surface");
+                if (a.has("onto"))
+                    throw CommandError("moveComponents: give along= or onto=, not both");
+                moveSelectedComponentsAlong("Move Components", vec(a.flags["by"]), moveConstraint(along));
                 return nullptr;
             }
             glm::dmat4 by = glm::translate(glm::dmat4(1.0), vec(a.flags["by"]));

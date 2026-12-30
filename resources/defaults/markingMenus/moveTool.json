@@ -8,6 +8,9 @@
   "NW": { "label": "Pin Pivot", "action": "modify.pinComponentPivot" },
   "SE": { "label": "Soft Select", "action": "softSelect.toggle" },
   "overflow": [
-    { "label": "Parent", "action": "manip.move.parent" }
+    { "label": "Parent", "action": "manip.move.parent" },
+    { "separator": true },
+    { "label": "Constrain to Edges", "action": "manip.move.constrainEdge" },
+    { "label": "Constrain to Surface", "action": "manip.move.constrainSurface" }
   ]
 }

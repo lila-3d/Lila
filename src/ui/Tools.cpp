@@ -9,6 +9,7 @@
 #include "core/PrefStore.h"
 #include "geo/Bridge.h"
 #include "scene/Components.h"
+#include "ui/Manipulator.h"
 #include "scene/Graph.h"
 #include "scene/Modifiers.h"
 
@@ -308,6 +309,21 @@ void registerActions()
                          "own axes.",
                   .python = "lila.prefs.set(\"general\", \"/manipulator/moveSpace\", \"normal\")",
                   .checked = spaceIs("/manipulator/moveSpace", "normal")});
+
+    for (auto [value, id, label, doc] :
+         {std::tuple{"edge", "manip.move.constrainEdge", "Constrain to Edges",
+                     "Component moves slide each point along its own edges, up to the next vertex, so the shape stays the same."},
+          {"surface", "manip.move.constrainSurface", "Constrain to Surface",
+           "Component moves stay on the mesh's surface as it was before the drag."}})
+        actions::add({.id = id, .label = label, .category = "Tools",
+                      .run = [value] {
+                          const bool on = PrefStore::get().value<std::string>("general", Manipulator::kConstraintPref, "off") == value;
+                          PrefStore::get().set("general", Manipulator::kConstraintPref, on ? "off" : value);
+                      },
+                      .doc = doc,
+                      .python = std::string("lila.prefs.set(\"general\", \"") + Manipulator::kConstraintPref + "\", \"" + value + "\")",
+                      .checked = [value] { return PrefStore::get().value<std::string>("general", Manipulator::kConstraintPref, "off") == value; },
+                      .keywords = {"transform constraint", "edge slide", "slide along edge", "slide along surface", "move settings"}});
 
     // Scale has no Parent space, so Parent leaves it alone.
     auto setAllSpaces = [](const std::string& space) {

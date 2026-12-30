@@ -67,6 +67,57 @@ TEST_CASE("edge slide on a border loop only slides inward")
         CHECK(p.x == doctest::Approx(-50.0));
 }
 
+TEST_CASE("moves held to edges or the surface keep a flat mesh's outline")
+{
+    run("newScene");
+    const std::string plane = run("polyPlane", {{"width", 100}, {"depth", 100}, {"subdivisionsX", 4}, {"subdivisionsZ", 4}})[0];
+    const geo::Mesh before = meshOf(plane);
+    run("selectComponents", {{"args", {plane}}, {"edges", column(before, 2)}});
+    run("moveComponents", {{"by", {10, 7, 0}}, {"along", "edge"}});
+    for (int j = 0; j <= 4; ++j)
+    {
+        const glm::dvec3 p = meshOf(plane).position(slideGridId(4, 2, j));
+        CHECK(p.x == doctest::Approx(glm::length(glm::dvec2(10, 7)) / (10.0 / glm::length(glm::dvec2(10, 7)))));
+        CHECK(p.y == doctest::Approx(0.0));
+        CHECK(p.z == doctest::Approx(before.position(slideGridId(4, 2, j)).z));
+    }
+    run("undo");
+    // Held at the next vertex.
+    run("moveComponents", {{"by", {90, 0, 0}}, {"along", "edge"}});
+    CHECK(meshOf(plane).position(slideGridId(4, 2, 1)).x == doctest::Approx(25.0));
+    run("undo");
+    run("moveComponents", {{"by", {10, 7, 5}}, {"along", "surface"}});
+    const glm::dvec3 p = meshOf(plane).position(slideGridId(4, 2, 2)), q = before.position(slideGridId(4, 2, 2));
+    CHECK(p.x == doctest::Approx(q.x + 10.0));
+    CHECK(p.y == doctest::Approx(0.0));
+    CHECK(p.z == doctest::Approx(q.z + 5.0));
+    run("undo");
+    CHECK_THROWS_AS(run("moveComponents", {{"normal", 1.0}, {"along", "edge"}}), CommandError);
+}
+
+TEST_CASE("an edge-held loop on a cone stays level")
+{
+    run("newScene");
+    const std::string cone = run("polyCylinder", {{"radius", 50}, {"height", 100}, {"subdivisionsAxis", 8}, {"subdivisionsHeight", 2}})[0];
+    const geo::Mesh start = meshOf(cone);
+    std::vector<Index> loop, top;
+    for (Index p = 0; p < start.pointCapacity(); ++p)
+        if (start.pointValid(p))
+        {
+            if (std::abs(start.position(p).y) < 1e-6)
+                loop.push_back(p);
+            else if (start.position(p).y > 0.0)
+                top.push_back(p);
+        }
+    REQUIRE(loop.size() == 8);
+    run("selectComponents", {{"args", {cone}}, {"vertices", top}});
+    run("scaleComponents", {{"by", {0.5, 1.0, 1.0}}});
+    run("selectComponents", {{"args", {cone}}, {"vertices", loop}});
+    run("moveComponents", {{"by", {0, 20, 0}}, {"along", "edge"}});
+    for (Index p : loop)
+        CHECK(meshOf(cone).position(p).y == doctest::Approx(20.0));
+}
+
 TEST_CASE("vertex slide follows the edge most along the direction")
 {
     geo::Mesh m = geo::makePlane({.width = 100.0, .depth = 100.0, .subdivX = 4, .subdivZ = 4});

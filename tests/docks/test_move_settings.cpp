@@ -69,6 +69,19 @@ TEST_CASE("the rotate snap key toggles the setting on a tap and flips it only wh
     prefs.set("general", "/manipulator/snap/rotate/enabled", false);
 }
 
+TEST_CASE("Constrain to Edges and Constrain to Surface switch each other off, and off again")
+{
+    ensureToolActions();
+    PrefStore& prefs = PrefStore::get();
+    auto constraint = [&] { return prefs.value<std::string>("general", "/manipulator/moveConstraint", "off"); };
+    ui::actions::run("manip.move.constrainEdge");
+    CHECK(constraint() == "edge");
+    ui::actions::run("manip.move.constrainSurface");
+    CHECK(constraint() == "surface");
+    ui::actions::run("manip.move.constrainSurface");
+    CHECK(constraint() == "off");
+}
+
 TEST_CASE("the toolkit's Move section sets the move axis and the Custom angles")
 {
     ensureToolActions();

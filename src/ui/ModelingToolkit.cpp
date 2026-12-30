@@ -6,6 +6,7 @@
 #include "ui/AdjustLastOp.h"
 #include "ui/Controls.h"
 #include "ui/DockSidebar.h"
+#include "ui/Manipulator.h"
 #include "ui/OptionBox.h"
 #include "ui/ToolkitLayout.h"
 #include "ui/Tools.h"
@@ -207,6 +208,17 @@ QWidget* ModelingToolkit::moveSettings(QWidget* parent)
     grid->addWidget(new QLabel("Angles", box), 1, 0);
     grid->addWidget(mCustomAxis, 1, 1);
 
+    mConstrain = new QComboBox(box);
+    mConstrain->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    mConstrain->setMinimumContentsLength(6);
+    for (auto [label, value] : {std::pair{"Off", "off"}, {"Edge", "edge"}, {"Surface", "surface"}})
+        mConstrain->addItem(label, value);
+    mConstrain->setToolTip("What moving vertices, edges and faces is held to: their own edges, or the mesh's surface.");
+    connect(mConstrain, &QComboBox::activated, this,
+            [this](int i) { PrefStore::get().set("general", Manipulator::kConstraintPref, mConstrain->itemData(i).toString().toStdString()); });
+    grid->addWidget(new QLabel("Constrain", box), 2, 0);
+    grid->addWidget(mConstrain, 2, 1);
+
     std::vector<QWidget*> buttons;
     if (QToolButton* edit = push("tool.pivotEditToggle", "Edit Pivot", box))
     {
@@ -215,7 +227,7 @@ QWidget* ModelingToolkit::moveSettings(QWidget* parent)
     }
     if (QToolButton* reset = push("modify.resetPivot", "Reset Pivot", box))
         buttons.push_back(reset);
-    grid->addWidget(controls::grid(buttons, kModelingGroupColumns, box), 2, 0, 1, 2);
+    grid->addWidget(controls::grid(buttons, kModelingGroupColumns, box), 3, 0, 1, 2);
     return box;
 }
 
@@ -247,6 +259,8 @@ void ModelingToolkit::refreshState()
     {
         const std::string space = PrefStore::get().value<std::string>("general", "/manipulator/moveSpace", "world");
         mMoveAxis->setCurrentIndex(std::max(0, mMoveAxis->findData(QString::fromStdString(space))));
+        const std::string constraint = PrefStore::get().value<std::string>("general", Manipulator::kConstraintPref, "off");
+        mConstrain->setCurrentIndex(std::max(0, mConstrain->findData(QString::fromStdString(constraint))));
         const bool custom = space == "custom" || PrefStore::get().value<std::string>("general", "/manipulator/rotateSpace", "world") == "custom";
         mCustomAxis->setEnabled(custom);
         const json angles = PrefStore::get().value("general", "/manipulator/customAxis", json::array({0.0, 0.0, 0.0}));
